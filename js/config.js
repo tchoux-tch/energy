@@ -7,7 +7,7 @@ export const CHALLENGE_NAME = "반별 에너지 절약 랭킹 챌린지";
 // Firebase 설정
 // - null로 두면 "데모 모드"로 동작합니다. (데이터가 지금 쓰는 브라우저에만 저장됨, 로그인 비밀번호 1234)
 // - 실제 운영할 때는 Firebase 콘솔 > 프로젝트 설정 > 내 앱(웹)에서 복사한 값을 넣으세요.
-export const firebaseConfig = null;
+export const firebaseConfig = AIzaSyC0O1y65cljPwf61zQp3p_rE2Jgh5Ascx8;
 
 /* 예시
 export const firebaseConfig = {
