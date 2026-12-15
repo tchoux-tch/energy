@@ -10,16 +10,15 @@
 <main id="app"><div class="empty">불러오는 중…</div></main>
 
 <script type="module">
-import { mountHeader, loadAll, computeRanking, esc, classLabel, changeBadge, medal, dayLabel, today, errorBox, CHALLENGE_NAME } from './js/common.js';
+import { mountHeader, watchAll, computeRanking, esc, classLabel, changeBadge, medal, dayLabel, today, errorBox, CHALLENGE_NAME } from './js/common.js';
+import { growthMap, plantSVG, xpBar } from './js/garden.js';
 
 mountHeader('index.html');
 const app = document.getElementById('app');
-let data, grade = 'all';
+let data = null, grade = 'all', view = 'rank';
 
-async function load() {
-  try { data = await loadAll(); render(); }
-  catch (e) { app.innerHTML = errorBox(e); }
-}
+watchAll(d => { data = d; render(); }, e => { app.innerHTML = errorBox(e); });
+setInterval(() => data && render(), 60000);   // 날짜가 바뀌어도 '몇 일차' 표시가 맞도록 (추가 읽기 없음)
 
 function render() {
   const { round, classes, checks, items } = data;
@@ -30,35 +29,65 @@ function render() {
   const grades = [...new Set(classes.map(c => c.grade))].sort((a, b) => a - b);
   const shown = grade === 'all' ? classes : classes.filter(c => c.grade === grade);
   const R = computeRanking({ classes: shown, checks, items, round });
+  const G = growthMap(R, round);
   const dayIdx = R.roundDays.indexOf(today());
   const dayText = dayIdx >= 0 ? `${dayIdx + 1}/${R.roundDays.length}일차` : (today() > round.end ? '종료' : '시작 전');
+  const lvTag = id => `<span class="lvtag">Lv.${G.get(id).st.lv}</span>${G.get(id).levelUp ? '<span class="levelup">레벨 업!</span>' : ''}`;
 
-  const top = R.rows.slice(0, 3);
-  const podOrder = [top[1], top[0], top[2]].filter(Boolean);
-  const podium = podOrder.map(r => `
-    <a class="pod ${medal(r.rank)}" href="class.html?id=${encodeURIComponent(r.cls.id)}">
-      <div class="medal">${r.rank}</div>
-      <div class="name">${esc(classLabel(r.cls))}</div>
-      <div class="score">${r.total}<small> / ${R.max}점</small></div>
-      ${r.badge ? '<span class="badge">에너지 지킴이 반</span>' : ''}
-    </a>`).join('');
+  let body;
+  if (view === 'garden') {
+    const sorted = [...R.rows].sort((a, b) => G.get(b.cls.id).xp - G.get(a.cls.id).xp || a.cls.grade - b.cls.grade || a.cls.num - b.cls.num);
+    body = `
+      <div class="garden-ground"><div class="garden">
+        ${sorted.map(r => { const g = G.get(r.cls.id); return `
+          <a class="sprout-card" href="class.html?id=${encodeURIComponent(r.cls.id)}">
+            ${plantSVG(g.st.idx, g.mood, 92)}
+            <span class="nm">${esc(classLabel(r.cls))}</span>
+            <span class="small">Lv.${g.st.lv} ${esc(g.st.name)}${g.levelUp ? '<span class="levelup">UP!</span>' : ''}</span>
+            ${xpBar(g, false)}
+            <span class="muted small">${g.xp} XP</span>
+          </a>`; }).join('')}
+      </div></div>
+      <p class="muted small">반이 받은 점수가 그대로 경험치가 되어 식물이 자랍니다. 회차가 끝나도 경험치는 이어져요. 최근 점검에서 만점을 받은 반은 웃고, 놓친 항목이 있는 반은 시무룩해요.</p>`;
+  } else if (R.days.length) {
+    const top = R.rows.slice(0, 3);
+    const podium = [top[1], top[0], top[2]].filter(Boolean).map(r => { const g = G.get(r.cls.id); return `
+      <a class="pod ${medal(r.rank)}" href="class.html?id=${encodeURIComponent(r.cls.id)}">
+        ${plantSVG(g.st.idx, g.mood, r.rank === 1 ? 96 : 80)}
+        <div class="name">${r.rank}위 · ${esc(classLabel(r.cls))}</div>
+        <div class="lv">Lv.${g.st.lv} ${esc(g.st.name)}${g.levelUp ? '<span class="levelup">레벨 업!</span>' : ''}</div>
+        <div class="score">${r.total}<small> / ${R.max}점</small></div>
+        ${r.badge ? '<span class="badge">에너지 지킴이 반</span>' : ''}
+      </a>`; }).join('');
 
-  const list = R.rows.map(r => `
-    <li><a class="rank-row" href="class.html?id=${encodeURIComponent(r.cls.id)}">
-      <span class="rk">${r.rank}</span>
-      <span class="nm">${esc(classLabel(r.cls))}${r.badge ? '<span class="badge">지킴이</span>' : ''}</span>
-      <span class="bar"><i style="width:${R.max ? (r.total / R.max * 100).toFixed(1) : 0}%"></i></span>
-      <span class="pt">${r.total} / ${R.max}</span>
-      ${changeBadge(r.change)}
-    </a></li>`).join('');
+    const list = R.rows.map(r => { const g = G.get(r.cls.id); return `
+      <li><a class="rank-row" href="class.html?id=${encodeURIComponent(r.cls.id)}">
+        <span class="rk">${r.rank}</span>
+        ${plantSVG(g.st.idx, g.mood, 34)}
+        <span class="nm">${esc(classLabel(r.cls))}${lvTag(r.cls.id)}${r.badge ? '<span class="badge">지킴이</span>' : ''}</span>
+        <span class="bar"><i style="width:${R.max ? (r.total / R.max * 100).toFixed(1) : 0}%"></i></span>
+        <span class="pt">${r.total} / ${R.max}</span>
+        ${changeBadge(r.change)}
+      </a></li>`; }).join('');
 
-  // 오늘(또는 가장 최근 점검일) 통계
-  const statDay = R.days.includes(today()) ? today() : R.lastDay;
-  let avg = '-', fulls = '-';
-  if (statDay) {
+    const statDay = R.days.includes(today()) ? today() : R.lastDay;
     const scores = R.rows.map(r => r.perDay.find(p => p.date === statDay).score);
-    avg = (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1);
-    fulls = scores.filter(s => s === R.fp).length;
+    const avg = (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1);
+    const fulls = scores.filter(s => s === R.fp).length;
+    const ups = R.rows.filter(r => G.get(r.cls.id).levelUp).length;
+    const label = statDay === today() ? '오늘' : dayLabel(statDay);
+
+    body = `
+      <div class="podium">${podium}</div>
+      <div class="card"><ol class="rank-list">${list}</ol>
+        <p class="muted small">점검이 진행된 ${R.days.length}일 기준 · ▲▼는 전날 대비 순위 변동 · 반 이름을 누르면 우리 반 나무와 상세 점수를 볼 수 있어요.</p></div>
+      <div class="stats">
+        <div class="stat"><span class="muted small">${label} 평균 점수</span><b>${avg} / ${R.fp}</b></div>
+        <div class="stat"><span class="muted small">${label} 만점 반</span><b>${fulls}개 반</b></div>
+        <div class="stat"><span class="muted small">최근 레벨 업한 반</span><b>${ups}개 반</b></div>
+      </div>`;
+  } else {
+    body = `<div class="card empty">아직 이번 회차 점검 결과가 없습니다. 첫 점검이 끝나면 순위가 나타나요.<br>그동안 <b>우리 학교 나무</b>에서 반별 나무를 구경해 보세요.</div>`;
   }
 
   app.innerHTML = `
@@ -70,28 +99,17 @@ function render() {
       </div>
     </section>
     <div class="tabs">
+      <button data-v="rank" class="${view === 'rank' ? 'on' : ''}">순위</button>
+      <button data-v="garden" class="${view === 'garden' ? 'on' : ''}">우리 학교 나무</button>
+      <span style="width:12px"></span>
       <button data-g="all" class="${grade === 'all' ? 'on' : ''}">전체</button>
       ${grades.map(g => `<button data-g="${g}" class="${grade === g ? 'on' : ''}">${g}학년</button>`).join('')}
     </div>
-    ${R.days.length ? `
-      <div class="podium">${podium}</div>
-      <div class="card"><ol class="rank-list">${list}</ol>
-        <p class="muted small">점검이 진행된 ${R.days.length}일 기준 · ▲▼는 전날 대비 순위 변동 · 반 이름을 누르면 상세 점수를 볼 수 있어요.</p></div>
-      <div class="stats">
-        <div class="stat"><span class="muted small">${statDay === today() ? '오늘' : dayLabel(statDay)} 평균 점수</span><b>${avg} / ${R.fp}</b></div>
-        <div class="stat"><span class="muted small">${statDay === today() ? '오늘' : dayLabel(statDay)} 만점 반</span><b>${fulls}개 반</b></div>
-        <div class="stat"><span class="muted small">참여 학급</span><b>${shown.length}개 반</b></div>
-      </div>`
-    : `<div class="card empty">아직 점검 결과가 없습니다. 첫 점검이 끝나면 순위가 나타나요.</div>`}
-  `;
-  app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-    grade = b.dataset.g === 'all' ? 'all' : Number(b.dataset.g);
-    render();
-  });
-}
+    ${body}`;
 
-load();
-setInterval(load, 60000);
+  app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { grade = b.dataset.g === 'all' ? 'all' : Number(b.dataset.g); render(); });
+  app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { view = b.dataset.v; render(); });
+}
 </script>
 </body>
 </html>

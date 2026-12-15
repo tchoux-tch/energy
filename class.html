@@ -11,6 +11,7 @@
 
 <script type="module">
 import { mountHeader, loadAll, computeRanking, store, esc, classLabel, dayLabel, param, toast, errorBox } from './js/common.js';
+import { growthMap, plantSVG, xpBar, STAGES } from './js/garden.js';
 
 mountHeader('index.html');
 const app = document.getElementById('app');
@@ -26,6 +27,19 @@ const id = param('id');
   const R = computeRanking({ classes, checks, items, round });
   const row = R.rows.find(r => r.cls.id === id);
   const byDate = Object.fromEntries(row.perDay.map(p => [p.date, p]));
+  const g = growthMap(R, round).get(id);
+  const moodText = g.mood === 'happy' ? '최근 점검 만점! 우리 반 나무가 신났어요.' : g.mood === 'sad' ? '최근 점검에서 놓친 항목이 있어 나무가 시무룩해요. 오늘 하교 때 꼭 확인해요!' : '첫 점검을 기다리고 있어요.';
+  const charCard = `
+    <div class="card char-card">
+      ${plantSVG(g.st.idx, g.mood, 150)}
+      <div class="info">
+        <span class="muted small">우리 반 나무</span>
+        <div class="lvname">Lv.${g.st.lv} ${esc(g.st.name)}${g.levelUp ? '<span class="levelup">레벨 업!</span>' : ''}</div>
+        ${xpBar(g)}
+        <span class="mood">${moodText}</span>
+        <div class="roadmap">${STAGES.map((s, i) => `<div class="step ${i === g.st.idx ? 'now' : ''}">${plantSVG(i, 'calm', 40, i > g.st.idx)}<span>${esc(s.name)}</span><span>${s.min} XP</span></div>`).join('')}</div>
+      </div>
+    </div>`;
 
   const cell = (d, item) => {
     if (!R.days.includes(d)) return '<td class="cell-free">–</td>';
@@ -46,6 +60,7 @@ const id = param('id');
         <div><span class="muted small">만점 받은 날</span><div class="big">${row.fullDays}일</div></div>
       </div>
     </div>
+    ${charCard}
     <div class="card" style="overflow-x:auto">
       <h3>요일별 점검 결과</h3>
       <table class="day-table">

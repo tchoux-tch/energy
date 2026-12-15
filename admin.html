@@ -11,6 +11,7 @@
 
 <script type="module">
 import { mountHeader, requireLogin, store, esc, classLabel, sortClasses, dayLabel, today, weekdays, computeRanking, fullPoints, downloadCSV, toast, errorBox } from './js/common.js';
+import { stageOf } from './js/garden.js';
 
 mountHeader('admin.html');
 const app = document.getElementById('app');
@@ -53,6 +54,27 @@ function render() {
   ({ rounds, classes, items, records, appeals, board, results, logs })[tab](panel);
 }
 
+// 회차 종료 시 그 회차 점수를 반별 경험치(xpBase)에 더함 → 반 나무가 다음 회차에도 이어서 자람
+async function applyXP(round) {
+  if (round.xpApplied) return;
+  const checks = await store.listChecks(round.id);
+  const R = computeRanking({ classes: S.classes, checks, items: S.settings.items, round });
+  const contrib = {};
+  for (const r of R.rows) {
+    contrib[r.cls.id] = r.total;
+    await store.put('classes', r.cls.id, { ...r.cls, xpBase: Number(r.cls.xpBase || 0) + r.total });
+  }
+  await store.put('rounds', round.id, { ...round, status: '종료', xpApplied: true, xpContrib: contrib });
+}
+// 종료했던 회차를 다시 열면 더했던 경험치를 되돌림
+async function revertXP(round, status) {
+  for (const [cid, v] of Object.entries(round.xpContrib || {})) {
+    const c = S.classes.find(x => x.id === cid);
+    if (c) await store.put('classes', cid, { ...c, xpBase: Math.max(0, Number(c.xpBase || 0) - Number(v || 0)) });
+  }
+  await store.put('rounds', round.id, { ...round, status, xpApplied: false, xpContrib: null });
+}
+
 const statusTag = s => `<span class="tag ${s === '진행' ? 'live' : s === '준비' ? 'wait' : ''}">${esc(s)}</span>`;
 
 /* ---------- 회차 ---------- */
@@ -81,9 +103,11 @@ function rounds(el) {
     const r = S.rounds.find(x => x.id === tr.dataset.id);
     tr.querySelector('.st').onchange = async e => {
       const status = e.target.value;
-      if (status === '진행') for (const o of S.rounds.filter(o => o.status === '진행' && o.id !== r.id)) await store.put('rounds', o.id, { ...o, status: '종료' });
-      await store.put('rounds', r.id, { ...r, status });
-      toast('상태를 바꿨습니다.'); reload();
+      if (status === '진행') for (const o of S.rounds.filter(o => o.status === '진행' && o.id !== r.id)) await applyXP(o);
+      if (status === '종료') await applyXP(r);
+      else if (r.xpApplied) await revertXP(r, status);
+      else await store.put('rounds', r.id, { ...r, status });
+      toast(status === '종료' ? '회차를 종료하고 점수를 반 나무 경험치에 더했습니다.' : '상태를 바꿨습니다.'); reload();
     };
     tr.querySelector('.del').onclick = async () => {
       if (!confirm(`${r.name}을(를) 삭제할까요? 점검 기록은 남아 있습니다.`)) return;
@@ -105,11 +129,12 @@ function classes(el) {
     <div class="card">
       <h2>학급 관리</h2>
       <table>
-        <thead><tr><th>학급</th><th>층</th><th></th></tr></thead>
+        <thead><tr><th>학급</th><th>층</th><th>지난 회차까지 경험치</th><th></th></tr></thead>
         <tbody>${S.classes.map(c => `
           <tr data-id="${esc(c.id)}"><td>${esc(classLabel(c))}</td>
           <td><input type="number" class="fl" min="1" max="20" value="${esc(c.floor)}" style="width:80px"> 층</td>
-          <td><button class="btn danger del">삭제</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">학급이 없습니다.</td></tr>'}</tbody>
+          <td>${Number(c.xpBase || 0)} XP · Lv.${stageOf(Number(c.xpBase || 0)).lv}</td>
+          <td><button class="btn danger del">삭제</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">학급이 없습니다.</td></tr>'}</tbody>
       </table>
       <h3 style="margin-top:20px">학년 단위로 한꺼번에 추가</h3>
       <form class="inline-form">
@@ -249,8 +274,8 @@ async function results(el) {
     const c = el.querySelector('#close');
     if (c) c.onclick = async () => {
       if (!confirm(`${round.name} 결과를 확정하고 회차를 종료할까요?`)) return;
-      await store.put('rounds', round.id, { ...round, status: '종료' });
-      toast('결과를 확정했습니다.'); reload();
+      await applyXP(round);
+      toast('결과를 확정하고 반 나무 경험치에 더했습니다.'); reload();
     };
   };
   el.innerHTML = '<div class="card muted">불러오는 중…</div>';
