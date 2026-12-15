@@ -81,11 +81,28 @@ export function computeRanking({ classes, checks, items, round }) {
   return { rows, days, roundDays, fp, max: days.length * fp, lastDay: days[days.length - 1] || null };
 }
 
+function assemble({ settings, rounds, classes, checks }) {
+  const s = store.normalizeSettings(settings);
+  return { settings: s, items: s.items, rounds, round: activeRound(rounds), classes: sortClasses(classes), checks };
+}
+
 export async function loadAll() {
-  const [settings, rounds, classes] = await Promise.all([store.getSettings(), store.list('rounds'), store.list('classes')]);
+  const [settings, rounds, classes] = await Promise.all([store.get('settings', 'main'), store.list('rounds'), store.list('classes')]);
   const round = activeRound(rounds);
   const checks = round ? await store.listChecks(round.id) : [];
-  return { settings, items: settings.items, rounds, round, classes: sortClasses(classes), checks };
+  return assemble({ settings, rounds, classes, checks });
+}
+
+// 대시보드·게시판용: 데이터가 바뀔 때마다 cb 호출
+export function watchAll(cb, onErr) {
+  if (store.DEMO) {
+    const run = () => loadAll().then(cb, onErr);
+    run();
+    setInterval(run, 5000);
+    window.addEventListener('storage', run);
+    return;
+  }
+  store.watchRaw(activeRound, raw => cb(assemble(raw)), onErr).catch(onErr);
 }
 
 export function changeBadge(change) {

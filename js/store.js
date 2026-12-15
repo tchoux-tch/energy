@@ -38,19 +38,18 @@ function fb() {
 }
 
 /* ---------- 데모 모드 ---------- */
-const KEY = 'energy-challenge-demo-v1';
+const KEY = 'energy-challenge-demo-v2';
 const pad = n => String(n).padStart(2, '0');
 const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 let memory = null;
 
 function dload() {
-  if (memory) return memory;
+  // 다른 탭에서 바꾼 내용도 보이도록 매번 브라우저 저장소에서 다시 읽음
   let s = null;
   try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* 무시 */ }
-  if (!s) { s = seed(); }
-  memory = s;
-  dsave();
-  return s;
+  if (s) { memory = s; return s; }
+  if (!memory) { memory = seed(); dsave(); }
+  return memory;
 }
 function dsave() {
   try { localStorage.setItem(KEY, JSON.stringify(memory)); } catch (e) { /* 무시 */ }
@@ -66,8 +65,11 @@ function seed() {
   const mon = new Date(t.getFullYear(), t.getMonth(), t.getDate() - ((t.getDay() + 6) % 7));
   const fri = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 4);
   s.rounds.r1 = { name: '1회차', start: fmt(mon), end: fmt(fri), status: '진행' };
+  // 데모용: 지난 회차까지 쌓인 경험치를 반마다 다르게
+  const pastXp = [0, 12, 30, 48, 74, 104, 140, 22, 58, 90, 8, 40, 66, 118, 35];
+  let k = 0;
   for (let g = 1; g <= 3; g++) for (let n = 1; n <= 5; n++) {
-    s.classes[`c${g}${n}`] = { grade: g, num: n, floor: g + 1 };
+    s.classes[`c${g}${n}`] = { grade: g, num: n, floor: g + 1, xpBase: pastXp[k++] };
   }
   const todayStr = fmt(t);
   const days = [];
@@ -136,13 +138,38 @@ export async function remove(col, id) {
   await f.deleteDoc(f.doc(db, col, id));
 }
 
-export async function getSettings() {
-  const s = await get('settings', 'main');
+export function normalizeSettings(s) {
   return {
     boardMessage: '',
     ...(s || {}),
     items: s && Array.isArray(s.items) && s.items.length ? s.items : DEFAULT_ITEMS,
   };
+}
+export async function getSettings() { return normalizeSettings(await get('settings', 'main')); }
+
+// 실시간 구독 (Firebase 전용): 처음 한 번 읽고, 이후에는 바뀐 문서만 받아 옴
+// → 게시판 TV를 하루 종일 켜 두어도 읽기 횟수가 크게 늘지 않음
+export async function watchRaw(pickRound, cb, onErr) {
+  const { f, db } = await fb();
+  const st = { settings: undefined, rounds: null, classes: null, checks: null };
+  let curRound, checkUnsub = null;
+  const emit = () => { if (st.settings !== undefined && st.rounds && st.classes && st.checks) cb({ ...st }); };
+  const rows = s => s.docs.map(d => ({ id: d.id, ...d.data() }));
+  f.onSnapshot(f.doc(db, 'settings', 'main'), d => { st.settings = d.exists() ? d.data() : null; emit(); }, onErr);
+  f.onSnapshot(f.collection(db, 'classes'), s => { st.classes = rows(s); emit(); }, onErr);
+  f.onSnapshot(f.collection(db, 'rounds'), s => {
+    st.rounds = rows(s);
+    const r = pickRound(st.rounds);
+    const rid = r ? r.id : null;
+    if (rid !== curRound) {
+      curRound = rid;
+      if (checkUnsub) checkUnsub();
+      checkUnsub = null;
+      st.checks = rid ? null : [];
+      if (rid) checkUnsub = f.onSnapshot(f.query(f.collection(db, 'checks'), f.where('roundId', '==', rid)), s2 => { st.checks = rows(s2); emit(); }, onErr);
+    }
+    emit();
+  }, onErr);
 }
 export async function saveSettings(s) { await put('settings', 'main', s); }
 
