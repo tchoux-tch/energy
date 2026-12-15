@@ -1,7 +1,7 @@
 // ===== 학교에 맞게 고쳐 쓰는 설정 파일 =====
 
 // 화면 상단에 표시되는 이름
-export const SCHOOL_NAME = "○○중학교";
+export const SCHOOL_NAME = "논산대건고등학교";
 export const CHALLENGE_NAME = "반별 에너지 절약 랭킹 챌린지";
 
 // Firebase 설정
