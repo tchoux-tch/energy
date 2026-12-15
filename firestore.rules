@@ -1,0 +1,24 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 누구나 볼 수 있고, 로그인한 관리자·점검단만 쓸 수 있음
+    match /settings/{id} { allow read: if true; allow write: if request.auth != null; }
+    match /rounds/{id}   { allow read: if true; allow write: if request.auth != null; }
+    match /classes/{id}  { allow read: if true; allow write: if request.auth != null; }
+    match /checks/{id}   { allow read: if true; allow write: if request.auth != null; }
+
+    // 이의 신청: 누구나 '접수' 상태로 새로 만들 수 있고, 보기·처리는 로그인 사용자만
+    match /appeals/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['classId', 'roundId', 'date', 'reason', 'status', 'at'])
+                    && request.resource.data.status == '접수'
+                    && request.resource.data.reason is string
+                    && request.resource.data.reason.size() > 0
+                    && request.resource.data.reason.size() <= 500;
+      allow read, update, delete: if request.auth != null;
+    }
+
+    // 수정 이력: 로그인 사용자만
+    match /logs/{id} { allow read, write: if request.auth != null; }
+  }
+}

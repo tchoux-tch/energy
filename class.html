@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>반별 상세</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main id="app"><div class="empty">불러오는 중…</div></main>
+
+<script type="module">
+import { mountHeader, loadAll, computeRanking, store, esc, classLabel, dayLabel, param, toast, errorBox } from './js/common.js';
+
+mountHeader('index.html');
+const app = document.getElementById('app');
+const id = param('id');
+
+(async () => {
+  let data;
+  try { data = await loadAll(); } catch (e) { app.innerHTML = errorBox(e); return; }
+  const { round, classes, checks, items } = data;
+  const cls = classes.find(c => c.id === id);
+  if (!cls || !round) { app.innerHTML = '<div class="card empty">학급을 찾을 수 없습니다. <a href="index.html">순위로 돌아가기</a></div>'; return; }
+
+  const R = computeRanking({ classes, checks, items, round });
+  const row = R.rows.find(r => r.cls.id === id);
+  const byDate = Object.fromEntries(row.perDay.map(p => [p.date, p]));
+
+  const cell = (d, item) => {
+    if (!R.days.includes(d)) return '<td class="cell-free">–</td>';
+    const ch = byDate[d].check;
+    if (!ch) return '<td class="cell-free">미점검</td>';
+    if (ch.afterSchool) return '<td class="cell-free">방과후</td>';
+    return ch.results && ch.results[item.id] ? '<td class="cell-ok">✓</td>' : '<td class="cell-bad">✗</td>';
+  };
+
+  app.innerHTML = `
+    <p><a href="index.html">← 전체 순위</a></p>
+    <div class="card">
+      <div class="summary">
+        <div><h1>${esc(classLabel(cls))}${row.badge ? '<span class="badge">에너지 지킴이 반</span>' : ''}</h1>
+          <span class="muted">${esc(round.name)} · ${dayLabel(round.start)} ~ ${dayLabel(round.end)}</span></div>
+        <div><span class="muted small">누적 점수</span><div class="big">${row.total}<span class="muted" style="font-size:1rem"> / ${R.max}점</span></div></div>
+        <div><span class="muted small">현재 순위</span><div class="big">${R.days.length ? row.rank + '위' : '-'}</div></div>
+        <div><span class="muted small">만점 받은 날</span><div class="big">${row.fullDays}일</div></div>
+      </div>
+    </div>
+    <div class="card" style="overflow-x:auto">
+      <h3>요일별 점검 결과</h3>
+      <table class="day-table">
+        <thead><tr><th>항목 (배점)</th>${R.roundDays.map(d => `<th>${dayLabel(d)}</th>`).join('')}</tr></thead>
+        <tbody>
+          ${items.map(i => `<tr><td>${esc(i.name)} (${i.points}점)</td>${R.roundDays.map(d => cell(d, i)).join('')}</tr>`).join('')}
+          <tr><th>하루 점수</th>${R.roundDays.map(d => `<th>${R.days.includes(d) ? byDate[d].score + '점' : '–'}</th>`).join('')}</tr>
+        </tbody>
+      </table>
+      <p class="muted small">✗ 표시는 점검 때 켜져 있던 항목입니다. 방과후 사용 교실이나 점검하지 못한 날은 만점으로 처리돼요.</p>
+    </div>
+    <form class="card" id="appeal">
+      <h3>점검 결과 이의 신청</h3>
+      <p class="muted small">점검 결과가 잘못되었다면 다음 날 점심시간까지 신청해 주세요. 관리 선생님이 확인 후 수정합니다.</p>
+      ${R.days.length ? `
+      <div class="form-grid">
+        <label>날짜<select name="date">${R.days.map(d => `<option value="${d}">${dayLabel(d)}</option>`).join('')}</select></label>
+        <label>사유<input name="reason" maxlength="500" required placeholder="예: 점검 시간에 체육복 갈아입느라 잠시 켜 두었고 바로 껐습니다"></label>
+        <div class="full"><button class="btn primary" type="submit">신청하기</button></div>
+      </div>` : '<p class="muted">아직 점검 결과가 없습니다.</p>'}
+    </form>`;
+
+  const form = app.querySelector('#appeal');
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const reason = form.reason.value.trim();
+    if (!reason) return;
+    try {
+      await store.add('appeals', { classId: id, roundId: round.id, date: form.date.value, reason, status: '접수', at: new Date().toISOString() });
+      form.reason.value = '';
+      toast('이의 신청이 접수되었습니다.');
+    } catch (ex) { toast('신청에 실패했습니다. 잠시 후 다시 시도해 주세요.'); }
+  });
+})();
+</script>
+</body>
+</html>

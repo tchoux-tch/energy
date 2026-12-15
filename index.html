@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>반별 에너지 절약 랭킹</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main id="app"><div class="empty">불러오는 중…</div></main>
+
+<script type="module">
+import { mountHeader, loadAll, computeRanking, esc, classLabel, changeBadge, medal, dayLabel, today, errorBox, CHALLENGE_NAME } from './js/common.js';
+
+mountHeader('index.html');
+const app = document.getElementById('app');
+let data, grade = 'all';
+
+async function load() {
+  try { data = await loadAll(); render(); }
+  catch (e) { app.innerHTML = errorBox(e); }
+}
+
+function render() {
+  const { round, classes, checks, items } = data;
+  if (!round) {
+    app.innerHTML = `<div class="card empty"><h2>${esc(CHALLENGE_NAME)}</h2><p>아직 진행 중인 회차가 없습니다.</p></div>`;
+    return;
+  }
+  const grades = [...new Set(classes.map(c => c.grade))].sort((a, b) => a - b);
+  const shown = grade === 'all' ? classes : classes.filter(c => c.grade === grade);
+  const R = computeRanking({ classes: shown, checks, items, round });
+  const dayIdx = R.roundDays.indexOf(today());
+  const dayText = dayIdx >= 0 ? `${dayIdx + 1}/${R.roundDays.length}일차` : (today() > round.end ? '종료' : '시작 전');
+
+  const top = R.rows.slice(0, 3);
+  const podOrder = [top[1], top[0], top[2]].filter(Boolean);
+  const podium = podOrder.map(r => `
+    <a class="pod ${medal(r.rank)}" href="class.html?id=${encodeURIComponent(r.cls.id)}">
+      <div class="medal">${r.rank}</div>
+      <div class="name">${esc(classLabel(r.cls))}</div>
+      <div class="score">${r.total}<small> / ${R.max}점</small></div>
+      ${r.badge ? '<span class="badge">에너지 지킴이 반</span>' : ''}
+    </a>`).join('');
+
+  const list = R.rows.map(r => `
+    <li><a class="rank-row" href="class.html?id=${encodeURIComponent(r.cls.id)}">
+      <span class="rk">${r.rank}</span>
+      <span class="nm">${esc(classLabel(r.cls))}${r.badge ? '<span class="badge">지킴이</span>' : ''}</span>
+      <span class="bar"><i style="width:${R.max ? (r.total / R.max * 100).toFixed(1) : 0}%"></i></span>
+      <span class="pt">${r.total} / ${R.max}</span>
+      ${changeBadge(r.change)}
+    </a></li>`).join('');
+
+  // 오늘(또는 가장 최근 점검일) 통계
+  const statDay = R.days.includes(today()) ? today() : R.lastDay;
+  let avg = '-', fulls = '-';
+  if (statDay) {
+    const scores = R.rows.map(r => r.perDay.find(p => p.date === statDay).score);
+    avg = (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1);
+    fulls = scores.filter(s => s === R.fp).length;
+  }
+
+  app.innerHTML = `
+    <section class="hero">
+      <div>
+        <span class="pill">${esc(round.name)} · ${dayText}</span>
+        <h1>${esc(CHALLENGE_NAME)}</h1>
+        <p class="muted">${dayLabel(round.start)} ~ ${dayLabel(round.end)} · 매일 하교 직후 점검 · 하루 만점 ${R.fp}점</p>
+      </div>
+    </section>
+    <div class="tabs">
+      <button data-g="all" class="${grade === 'all' ? 'on' : ''}">전체</button>
+      ${grades.map(g => `<button data-g="${g}" class="${grade === g ? 'on' : ''}">${g}학년</button>`).join('')}
+    </div>
+    ${R.days.length ? `
+      <div class="podium">${podium}</div>
+      <div class="card"><ol class="rank-list">${list}</ol>
+        <p class="muted small">점검이 진행된 ${R.days.length}일 기준 · ▲▼는 전날 대비 순위 변동 · 반 이름을 누르면 상세 점수를 볼 수 있어요.</p></div>
+      <div class="stats">
+        <div class="stat"><span class="muted small">${statDay === today() ? '오늘' : dayLabel(statDay)} 평균 점수</span><b>${avg} / ${R.fp}</b></div>
+        <div class="stat"><span class="muted small">${statDay === today() ? '오늘' : dayLabel(statDay)} 만점 반</span><b>${fulls}개 반</b></div>
+        <div class="stat"><span class="muted small">참여 학급</span><b>${shown.length}개 반</b></div>
+      </div>`
+    : `<div class="card empty">아직 점검 결과가 없습니다. 첫 점검이 끝나면 순위가 나타나요.</div>`}
+  `;
+  app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    grade = b.dataset.g === 'all' ? 'all' : Number(b.dataset.g);
+    render();
+  });
+}
+
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>

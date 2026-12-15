@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>게시판 화면</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="board">
+<main id="app"><div class="empty">불러오는 중…</div></main>
+
+<script type="module">
+import { loadAll, computeRanking, esc, classLabel, medal, dayLabel, today, errorBox, CHALLENGE_NAME, SCHOOL_NAME } from './js/common.js';
+
+// 급식실 앞·중앙 현관 TV용 화면: 메뉴 없음, 1분마다 자동 새로고침, A3 가로 인쇄 지원
+const app = document.getElementById('app');
+
+async function load() {
+  let data;
+  try { data = await loadAll(); } catch (e) { app.innerHTML = errorBox(e); return; }
+  const { round, classes, checks, items, settings } = data;
+  if (!round) { app.innerHTML = `<h1>${esc(CHALLENGE_NAME)}</h1><p>곧 시작합니다!</p>`; return; }
+
+  const R = computeRanking({ classes, checks, items, round });
+  const dayIdx = R.roundDays.indexOf(today());
+  const dayText = dayIdx >= 0 ? `${dayIdx + 1}일차 / ${R.roundDays.length}일` : (today() > round.end ? '최종 결과' : '시작 전');
+  const lastFull = R.lastDay ? R.rows.filter(r => r.perDay.at(-1).score === R.fp).length : 0;
+  const msg = settings.boardMessage && settings.boardMessage.trim()
+    ? settings.boardMessage.trim()
+    : R.lastDay
+      ? `${R.lastDay === today() ? '오늘' : dayLabel(R.lastDay)} 만점 반 ${lastFull}개! 하교할 때 스위치부터 확인해요.`
+      : '나가기 전에 끄기! 오늘부터 우리 반 순위가 공개됩니다.';
+
+  const top = R.rows.slice(0, 3);
+  app.innerHTML = `
+    <div class="bd-head">
+      <div><div class="sub">${esc(SCHOOL_NAME)} · ${esc(round.name)} · ${dayText}</div><h1>${esc(CHALLENGE_NAME)}</h1></div>
+      <div class="sub">${dayLabel(round.start)} ~ ${dayLabel(round.end)}</div>
+    </div>
+    <div class="bd-msg">${esc(msg)}</div>
+    ${R.days.length ? `
+    <div class="bd-body">
+      <div class="bd-pod">
+        ${top.map(r => `<div class="pod ${medal(r.rank)}"><div class="medal">${r.rank}</div><div class="name">${esc(classLabel(r.cls))}</div><div class="score">${r.total}<small> / ${R.max}</small></div></div>`).join('')}
+      </div>
+      <div class="bd-list">
+        ${R.rows.map(r => `<div class="bd-row"><span class="rk">${r.rank}</span><span>${esc(classLabel(r.cls))}</span><span class="bar"><i style="width:${R.max ? r.total / R.max * 100 : 0}%"></i></span><span class="pt">${r.total}</span></div>`).join('')}
+      </div>
+    </div>` : '<div class="bd-msg" style="background:transparent">첫 점검 결과를 기다리는 중입니다.</div>'}
+    <div class="bd-foot"><span>업데이트 ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} · 하루 만점 ${R.fp}점 · 점검 ${R.days.length}일 누적</span><button onclick="print()">인쇄 (A3 가로)</button></div>`;
+}
+
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>

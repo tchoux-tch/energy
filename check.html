@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>점검 입력</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main id="app"><div class="empty">불러오는 중…</div></main>
+
+<script type="module">
+import { mountHeader, requireLogin, loadAll, store, esc, classLabel, today, dayLabel, weekdays, checkId, dayScore, fullPoints, param, toast, errorBox } from './js/common.js';
+
+mountHeader('check.html');
+const app = document.getElementById('app');
+let data, user, date = param('date') || today(), floor = param('floor') || 'all';
+let drafts = {};   // classId -> { results, afterSchool, memo, reason }
+let saved = {};    // classId -> 'ok' | 'wait'
+
+requireLogin(app, async u => {
+  user = u;
+  try { data = await loadAll(); }
+  catch (e) { app.innerHTML = errorBox(e); return; }
+  if (!data.round) { app.innerHTML = '<div class="card empty">진행 중인 회차가 없습니다. 관리 화면에서 회차를 먼저 만들어 주세요.</div>'; return; }
+  initDrafts();
+  render();
+});
+
+const existing = cid => data.checks.find(c => c.classId === cid && c.date === date);
+
+function initDrafts() {
+  drafts = {}; saved = {};
+  for (const c of data.classes) {
+    const ex = existing(c.id);
+    drafts[c.id] = ex
+      ? { results: { ...ex.results }, afterSchool: !!ex.afterSchool, memo: ex.memo || '', reason: '' }
+      : { results: {}, afterSchool: false, memo: '', reason: '' };
+    if (ex) saved[c.id] = 'ok';
+  }
+}
+
+function render() {
+  const { round, classes, items } = data;
+  const floors = [...new Set(classes.map(c => c.floor))].sort((a, b) => a - b);
+  const shown = floor === 'all' ? classes : classes.filter(c => String(c.floor) === String(floor));
+  const done = shown.filter(c => saved[c.id]).length;
+  const inRound = weekdays(round.start, round.end).includes(date);
+
+  app.innerHTML = `
+    <div class="toolbar">
+      <label>점검 날짜<input type="date" id="date" value="${date}" min="${round.start}" max="${round.end}"></label>
+      <label>층<select id="floor"><option value="all">전체</option>${floors.map(f => `<option value="${f}" ${String(f) === String(floor) ? 'selected' : ''}>${f}층</option>`).join('')}</select></label>
+      <div class="progress"><b>${shown.length}개 반 중 ${done}개 완료</b><div class="bar"><i style="width:${shown.length ? done / shown.length * 100 : 0}%"></i></div></div>
+      <button class="btn" id="logout">로그아웃</button>
+    </div>
+    ${!inRound ? `<div class="card error-card">${dayLabel(date)}은 ${esc(round.name)} 점검일(평일 ${dayLabel(round.start)}~${dayLabel(round.end)})이 아닙니다.</div>` : ''}
+    ${date !== today() ? `<div class="card" style="background:#fff4d6">지난 날짜(${dayLabel(date)}) 기록입니다. 이미 저장된 기록을 고치려면 수정 사유를 적어야 해요.</div>` : ''}
+    <p class="muted small">버튼을 한 번 누르면 <b style="color:var(--green)">꺼짐</b>, 한 번 더 누르면 <b style="color:var(--red)">켜짐</b>입니다. 세 항목을 모두 고른 뒤 저장하세요.</p>
+    <div class="check-grid">${shown.map(c => card(c, items)).join('')}</div>`;
+
+  app.querySelector('#date').onchange = e => { date = e.target.value || today(); initDrafts(); render(); };
+  app.querySelector('#floor').onchange = e => { floor = e.target.value; render(); };
+  app.querySelector('#logout').onclick = async () => { await store.logout(); location.reload(); };
+  app.querySelectorAll('.cc').forEach(bind);
+}
+
+function card(c, items) {
+  const d = drafts[c.id];
+  const ex = existing(c.id);
+  const st = saved[c.id] === 'ok' ? '<span class="status ok">완료</span>' : saved[c.id] === 'wait' ? '<span class="status wait">전송 대기</span>' : '<span class="status">미입력</span>';
+  const needReason = ex && date !== today();
+  return `
+  <div class="cc ${saved[c.id] ? 'done' : ''}" data-id="${esc(c.id)}">
+    <div class="cc-head"><b>${esc(classLabel(c))}</b>${st}</div>
+    <div class="toggles">
+      ${items.map(i => {
+        const v = d.results[i.id];
+        const cls = d.afterSchool ? '' : v === true ? 'ok' : v === false ? 'bad' : '';
+        const txt = d.afterSchool ? '–' : v === true ? '꺼짐 ✓' : v === false ? '켜짐 ✗' : '선택';
+        return `<button type="button" class="tg ${cls}" data-item="${esc(i.id)}" ${d.afterSchool ? 'disabled' : ''}>${esc(i.name)}<small>${txt}</small></button>`;
+      }).join('')}
+    </div>
+    <div class="cc-row">
+      <button type="button" class="btn all-ok" ${d.afterSchool ? 'disabled' : ''}>모두 꺼짐</button>
+      <label><input type="checkbox" class="after" ${d.afterSchool ? 'checked' : ''}> 방과후 사용 교실</label>
+    </div>
+    <input type="text" class="memo" placeholder="메모 (선택)" value="${esc(d.memo)}">
+    ${needReason ? `<input type="text" class="reason" placeholder="수정 사유 (필수)" value="${esc(d.reason)}">` : ''}
+    <button type="button" class="btn primary save">${ex ? '다시 저장' : '저장'}</button>
+  </div>`;
+}
+
+function bind(el) {
+  const cid = el.dataset.id;
+  const d = drafts[cid];
+  const rerender = () => { el.outerHTML = card(data.classes.find(c => c.id === cid), data.items); bind(app.querySelector(`.cc[data-id="${CSS.escape(cid)}"]`)); };
+  el.querySelectorAll('.tg').forEach(b => b.onclick = () => {
+    const k = b.dataset.item;
+    d.results[k] = d.results[k] === true ? false : true;
+    if (saved[cid]) saved[cid] = null;
+    rerender();
+  });
+  el.querySelector('.all-ok').onclick = () => { data.items.forEach(i => d.results[i.id] = true); if (saved[cid]) saved[cid] = null; rerender(); };
+  el.querySelector('.after').onchange = e => { d.afterSchool = e.target.checked; if (saved[cid]) saved[cid] = null; rerender(); };
+  el.querySelector('.memo').oninput = e => d.memo = e.target.value;
+  const rs = el.querySelector('.reason');
+  if (rs) rs.oninput = e => d.reason = e.target.value;
+  el.querySelector('.save').onclick = () => save(cid);
+}
+
+async function save(cid) {
+  const d = drafts[cid];
+  const { items, round } = data;
+  if (!d.afterSchool && items.some(i => typeof d.results[i.id] !== 'boolean')) { toast('세 항목을 모두 선택해 주세요.'); return; }
+  const ex = existing(cid);
+  if (ex && date !== today() && !d.reason.trim()) { toast('지난 기록을 고칠 때는 수정 사유를 적어 주세요.'); return; }
+
+  const id = checkId(round.id, cid, date);
+  const rec = {
+    roundId: round.id, classId: cid, date,
+    results: Object.fromEntries(items.map(i => [i.id, d.afterSchool ? true : d.results[i.id] === true])),
+    afterSchool: d.afterSchool, memo: d.memo.trim(),
+    by: user && user.email || '', at: new Date().toISOString(),
+  };
+
+  // 오프라인이면 휴대폰에 저장되고 연결되면 전송됨 → 4초 넘게 걸리면 '전송 대기'로 표시
+  const write = store.put('checks', id, rec);
+  const writes = [write];
+  if (ex) {
+    const log = { checkId: id, classId: cid, date, before: { results: ex.results, afterSchool: !!ex.afterSchool, score: dayScore(ex, items) }, after: { results: rec.results, afterSchool: rec.afterSchool, score: dayScore(rec, items) }, reason: d.reason.trim() || '당일 재입력', by: rec.by, at: rec.at };
+    writes.push(store.add('logs', log));
+  }
+  let state;
+  try {
+    state = await Promise.race([Promise.all(writes).then(() => 'ok'), new Promise(r => setTimeout(() => r('wait'), 4000))]);
+  } catch (e) { toast('저장에 실패했습니다: ' + e.message); return; }
+
+  const i = data.checks.findIndex(c => c.classId === cid && c.date === date);
+  if (i >= 0) data.checks[i] = { id, ...rec }; else data.checks.push({ id, ...rec });
+  saved[cid] = state;
+  d.reason = '';
+  if (state === 'wait') {
+    toast('인터넷이 연결되면 자동으로 전송됩니다.');
+    write.then(() => { saved[cid] = 'ok'; render(); }).catch(() => {});
+  } else {
+    toast(`${classLabel(data.classes.find(c => c.id === cid))} 저장 완료 (${dayScore(rec, items)} / ${fullPoints(items)}점)`);
+  }
+  render();
+}
+</script>
+</body>
+</html>
