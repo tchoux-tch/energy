@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>논산대건중·고 에너지 낭비 지도</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --sub:#6b7280; --line:#e3e6ea;
+    --ok:#22a55a; --bad:#e0322b; --off:#9aa0a8;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+  header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+  header h1{font-size:18px;margin:0;font-weight:700}
+  .status{font-size:12px;padding:3px 9px;border-radius:99px;background:#eef1f4;color:var(--sub)}
+  .status.live{background:#e5f6ec;color:#147a40}
+  .status.demo{background:#fff4d6;color:#8a6300}
+  .status.err{background:#fde8e7;color:#a3241e}
+  .stats{display:flex;gap:10px;margin-left:auto;flex-wrap:wrap}
+  .stat{background:var(--bg);border-radius:10px;padding:6px 12px;min-width:104px}
+  .stat b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+  .stat span{font-size:11px;color:var(--sub)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:14px;height:calc(100vh - 70px)}
+  @media (max-width:980px){main{grid-template-columns:1fr;height:auto}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .mapwrap{display:flex;flex-direction:column;min-height:420px}
+  .toolbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px;border-bottom:1px solid var(--line)}
+  button{font:inherit;font-size:13px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 11px;cursor:pointer;color:var(--ink)}
+  button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .toolbar .sp{flex:1}
+  label.chk{font-size:13px;color:var(--sub);display:flex;align-items:center;gap:4px;cursor:pointer}
+  #map{flex:1;width:100%;height:100%;display:block;background:#fff}
+  #map.pick{cursor:crosshair}
+  .room{stroke-width:1.2;cursor:pointer;transition:fill .4s}
+  .room:hover{stroke:#000;stroke-width:2}
+  .room.sel{stroke:#000;stroke-width:2.5}
+  .st-none{fill:transparent;stroke:transparent}
+  .st-ok{fill:rgba(34,165,90,.35);stroke:rgba(34,165,90,.95)}
+  .st-bad{fill:rgba(224,50,43,.55);stroke:rgba(170,20,15,1);animation:pulse 1.3s ease-in-out infinite}
+  .st-off{fill:url(#hatch);stroke:rgba(120,125,135,.8)}
+  .showall .st-none{fill:rgba(0,0,0,.03);stroke:rgba(0,0,0,.18);stroke-dasharray:3 2}
+  @keyframes pulse{50%{fill:rgba(224,50,43,.22)}}
+  .occ{pointer-events:none;stroke:#1d2330;stroke-width:1.2}
+  .occ.in{fill:#1d2330}
+  .occ.out{fill:#fff}
+  .legend{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--sub);padding:8px 10px;border-top:1px solid var(--line)}
+  .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+  .legend i.c{border-radius:50%;width:9px;height:9px;border:1.5px solid #1d2330;vertical-align:-1px}
+  aside{display:flex;flex-direction:column;gap:14px;min-height:0}
+  aside .card{display:flex;flex-direction:column;min-height:0}
+  aside h2{font-size:14px;margin:0;padding:12px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  aside h2 small{font-weight:400;color:var(--sub);font-size:11px}
+  #rank{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
+  #rank li{display:grid;grid-template-columns:10px 1fr auto;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid #f0f1f3;cursor:pointer;font-size:13px}
+  #rank li:hover{background:#f7f8fa}
+  #rank .dot{width:10px;height:10px;border-radius:50%}
+  #rank .nm small{color:var(--sub);margin-left:4px}
+  #rank .v{font-variant-numeric:tabular-nums;text-align:right;font-size:12px}
+  #rank .v small{display:block;color:var(--sub);font-size:11px}
+  .empty{padding:20px 14px;color:var(--sub);font-size:13px}
+  #detail{flex:0 0 auto}
+  #detail .body{padding:12px 14px;font-size:13px}
+  #detail table{width:100%;border-collapse:collapse}
+  #detail td{padding:4px 0;border-bottom:1px solid #f0f1f3}
+  #detail td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+  .badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;color:#fff}
+  .sparkcap{font-size:11px;color:var(--sub);margin-top:10px}
+  #spark{width:100%;height:60px;margin-top:4px}
+  .tip{position:fixed;pointer-events:none;background:rgba(20,24,32,.92);color:#fff;font-size:12px;padding:6px 9px;border-radius:6px;white-space:nowrap;display:none;z-index:9;line-height:1.5}
+  #pickout{font-size:12px;color:var(--sub);font-family:ui-monospace,monospace}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚡ 에너지 낭비 지도</h1>
+  <span id="status" class="status">연결 중…</span>
+  <div class="stats">
+    <div class="stat"><b id="sBad" style="color:var(--bad)">–</b><span>비정상 실</span></div>
+    <div class="stat"><b id="sBadEmpty">–</b><span>비정상 중 빈 교실</span></div>
+    <div class="stat"><b id="sTemp">–</b><span>평균 온도</span></div>
+    <div class="stat"><b id="sHum">–</b><span>평균 습도</span></div>
+    <div class="stat"><b id="sRooms">–</b><span>재실 / 측정 중인 실</span></div>
+  </div>
+</header>
+
+<main>
+  <section class="card mapwrap">
+    <div class="toolbar" id="views"></div>
+    <svg id="map" viewBox="0 0 1121 793" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="6" height="6" fill="rgba(150,155,165,.18)"/>
+          <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(110,115,125,.55)" stroke-width="2"/>
+        </pattern>
+      </defs>
+      <image href="map.jpg" x="0" y="0" width="1121" height="793" style="filter:grayscale(1) brightness(1.06) contrast(.92)"/>
+      <g id="rooms"></g>
+      <g id="occs"></g>
+    </svg>
+    <div class="legend">
+      <span><i style="background:var(--ok)"></i>정상</span>
+      <span><i style="background:var(--bad)"></i>비정상</span>
+      <span><i style="background:repeating-linear-gradient(45deg,#bbb 0 2px,#eee 2px 4px)"></i>센서 끊김</span>
+      <span><i class="c" style="background:#1d2330"></i>사람 있음</span>
+      <span><i class="c" style="background:#fff"></i>빈 교실</span>
+      <span style="flex:1"></span>
+      <span id="pickout"></span>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card" style="flex:1">
+      <h2>실 목록 <small id="updated"></small></h2>
+      <ul id="rank"></ul>
+    </div>
+    <div class="card" id="detail">
+      <h2>실 상세 <small>지도에서 실을 클릭하세요</small></h2>
+      <div class="body" id="detailBody"><div class="empty" style="padding:4px 0">선택된 실이 없습니다.</div></div>
+    </div>
+  </aside>
+</main>
+<div class="tip" id="tip"></div>
+
+<script src="rooms.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+(() => {
+  const STALE_SEC = window.STALE_SEC || 300;
+  const ROOMS = window.ROOMS.map(r => ({id:r[0], name:r[1], bld:r[2], floor:r[3], x:r[4], y:r[5], w:r[6], h:r[7]}));
+  const byId = Object.fromEntries(ROOMS.map(r => [r.id, r]));
+  const data = {};      // 실ID -> 최신 측정값
+  const hist = {};      // 실ID -> [{t, temp, hum}]  (화면을 연 뒤의 기록)
+  let selected = null, onlyBad = false;
+  const $ = id => document.getElementById(id);
+  const svgNS = 'http://www.w3.org/2000/svg';
+
+  // ── 수신값 해석 ────────────────────────────────────────
+  // 형식: { occupied: true/false, temp: ℃, humidity: %, normal: true/false, reason: "온도 높음"(선택), ts: 시각 }
+  // 정상/비정상은 아두이노가 판단해서 normal 로 보냅니다. (status: "정상"/"비정상" 도 인식)
+  function parseNormal(d){
+    let v = d.normal !== undefined ? d.normal : d.status;
+    if (v === undefined || v === null) return null;
+    if (typeof v === 'string'){ v = v.trim().toLowerCase(); return ['정상','normal','ok','true','1'].includes(v) ? true : ['비정상','abnormal','bad','false','0'].includes(v) ? false : null; }
+    return !!v;
+  }
+  function truthy(v){ return v === true || v === 1 || v === '1' || v === 'true' || v === 'on'; }
+  function normTs(t){ if (t === undefined || t === null || isNaN(+t)) return null; t = +t; return t < 1e12 ? t*1000 : t; }
+  function num(v){ return v === undefined || v === null || isNaN(+v) ? null : +v; }
+
+  function evaluate(d){
+    if (!d) return {st:'none'};
+    const ts = normTs(d.ts) ?? d._rx;
+    const base = {ts, occupied: d.occupied === undefined ? null : truthy(d.occupied), temp: num(d.temp), hum: num(d.humidity ?? d.hum), reason: d.reason || ''};
+    if (Date.now() - ts > STALE_SEC*1000) return {...base, st:'off'};
+    const n = parseNormal(d);
+    return {...base, st: n === false ? 'bad' : n === true ? 'ok' : 'none', normal: n};
+  }
+  const ST_LABEL = {ok:'정상', bad:'비정상', off:'센서 끊김', none:'판정 없음'};
+  const ST_COLOR = {ok:'var(--ok)', bad:'var(--bad)', off:'var(--off)', none:'var(--off)'};
+  const fT = v => v === null || v === undefined ? '–' : v.toFixed(1)+' ℃';
+  const fH = v => v === null || v === undefined ? '–' : Math.round(v)+' %';
+  const fOcc = v => v === null || v === undefined ? '–' : v ? '사람 있음' : '빈 교실';
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  // ── 지도 그리기 ────────────────────────────────────────
+  const g = $('rooms'), og = $('occs');
+  for (const r of ROOMS){
+    const el = document.createElementNS(svgNS,'rect');
+    Object.entries({x:r.x,y:r.y,width:r.w,height:r.h,rx:2}).forEach(([k,v])=>el.setAttribute(k,v));
+    el.setAttribute('class','room st-none');
+    el.addEventListener('click', e => { if (picking) return; select(r.id); e.stopPropagation(); });
+    el.addEventListener('mousemove', e => showTip(e, r.id));
+    el.addEventListener('mouseleave', () => $('tip').style.display='none');
+    r.el = el; g.appendChild(el);
+    const c = document.createElementNS(svgNS,'circle');
+    const rad = Math.max(2.5, Math.min(4.5, Math.min(r.w, r.h)/7));
+    c.setAttribute('cx', r.x + r.w - rad - 2.5); c.setAttribute('cy', r.y + rad + 2.5); c.setAttribute('r', rad);
+    c.setAttribute('class','occ'); c.style.display='none';
+    r.occ = c; og.appendChild(c);
+  }
+
+  function showTip(e, id){
+    const r = byId[id], ev = evaluate(data[id]), t = $('tip');
+    let s = `<b>${r.name}</b> · ${r.bld} ${r.floor}층 (${id})<br>`;
+    if (!data[id]) s += '센서 데이터 없음';
+    else s += `${ST_LABEL[ev.st]}${ev.reason ? ' · '+esc(ev.reason) : ''}<br>${fOcc(ev.occupied)} · ${fT(ev.temp)} · 습도 ${fH(ev.hum)}`;
+    t.innerHTML = s; t.style.display='block';
+    t.style.left = Math.min(e.clientX+14, innerWidth-t.offsetWidth-8)+'px'; t.style.top = (e.clientY+14)+'px';
+  }
+
+  // ── 건물 확대 / 도구 ───────────────────────────────────
+  const views = $('views'); const svg = $('map');
+  Object.keys(window.VIEWS).forEach((name,i) => {
+    const b = document.createElement('button'); b.textContent = name; b.dataset.v = name; if (!i) b.classList.add('on');
+    b.onclick = () => { views.querySelectorAll('button[data-v]').forEach(x=>x.classList.remove('on')); b.classList.add('on'); svg.setAttribute('viewBox', window.VIEWS[name].join(' ')); };
+    views.appendChild(b);
+  });
+  views.insertAdjacentHTML('beforeend', `<span class="sp"></span>
+    <label class="chk"><input type="checkbox" id="cbAll"> 센서 없는 실도 표시</label>
+    <label class="chk"><input type="checkbox" id="cbBad"> 비정상만 목록에</label>
+    <button id="btnPick" title="지도에서 클릭한 위치의 좌표를 보여줍니다 (rooms.js 수정용)">좌표 확인</button>`);
+  $('cbAll').onchange = e => svg.classList.toggle('showall', e.target.checked);
+  $('cbBad').onchange = e => { onlyBad = e.target.checked; render(); };
+  let picking = false, pickStart = null;
+  $('btnPick').onclick = () => { picking = !picking; $('btnPick').classList.toggle('on', picking); svg.classList.toggle('pick', picking); $('pickout').textContent = picking ? '지도를 두 번 클릭하면 사각형 좌표가 나옵니다' : ''; pickStart = null; };
+  svg.addEventListener('click', e => {
+    if (!picking) return;
+    const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
+    const q = p.matrixTransform(svg.getScreenCTM().inverse()); const x = Math.round(q.x), y = Math.round(q.y);
+    if (!pickStart){ pickStart = [x,y]; $('pickout').textContent = `시작점 ${x}, ${y} — 반대쪽 모서리를 클릭하세요`; }
+    else { const [a,b] = pickStart; $('pickout').textContent = `${Math.min(a,x)}, ${Math.min(b,y)}, ${Math.abs(x-a)}, ${Math.abs(y-b)}  ← rooms.js 에 붙여넣기`; pickStart = null; }
+  });
+
+  // ── 화면 갱신 ──────────────────────────────────────────
+  function render(){
+    let bad = 0, badEmpty = 0, occ = 0, measuring = 0, tSum = 0, tN = 0, hSum = 0, hN = 0;
+    const rows = [];
+    for (const r of ROOMS){
+      const ev = evaluate(data[r.id]);
+      r.el.setAttribute('class', `room st-${ev.st}${selected===r.id?' sel':''}`);
+      const live = data[r.id] && ev.st !== 'off';
+      if (live && ev.occupied !== null){ r.occ.style.display=''; r.occ.setAttribute('class', 'occ ' + (ev.occupied ? 'in' : 'out')); }
+      else r.occ.style.display='none';
+      if (!data[r.id]) continue;
+      rows.push({r, ev});
+      if (!live) continue;
+      measuring++;
+      if (ev.occupied) occ++;
+      if (ev.st === 'bad'){ bad++; if (ev.occupied === false) badEmpty++; }
+      if (ev.temp !== null){ tSum += ev.temp; tN++; }
+      if (ev.hum !== null){ hSum += ev.hum; hN++; }
+    }
+    const unknown = Object.keys(data).filter(id => !byId[id]);
+
+    $('sBad').textContent = measuring ? bad : '–';
+    $('sBadEmpty').textContent = measuring ? badEmpty : '–';
+    $('sTemp').textContent = tN ? (tSum/tN).toFixed(1)+' ℃' : '–';
+    $('sHum').textContent = hN ? Math.round(hSum/hN)+' %' : '–';
+    $('sRooms').textContent = `${occ} / ${measuring}`;
+    $('updated').textContent = '갱신 ' + new Date().toLocaleTimeString('ko-KR');
+
+    // 정렬: 비정상(빈 교실 먼저) → 센서 끊김 → 판정 없음 → 정상
+    const order = ev => ev.st === 'bad' ? (ev.occupied === false ? 0 : 1) : ev.st === 'off' ? 2 : ev.st === 'none' ? 3 : 4;
+    rows.sort((a,b) => order(a.ev) - order(b.ev) || a.r.bld.localeCompare(b.r.bld) || b.r.floor - a.r.floor || a.r.id.localeCompare(b.r.id));
+    const list = onlyBad ? rows.filter(x => x.ev.st === 'bad') : rows;
+    $('rank').innerHTML = list.length ? list.map(({r,ev}) => `
+      <li data-id="${r.id}">
+        <span class="dot" style="background:${ST_COLOR[ev.st]}"></span>
+        <span class="nm">${r.name}<small>${r.bld} ${r.floor}층</small>${ev.reason && ev.st==='bad' ? `<small style="display:block;margin:0;color:var(--bad)">${esc(ev.reason)}</small>` : ''}</span>
+        <span class="v">${fT(ev.temp)} · ${fH(ev.hum)}<small>${ev.st==='off' ? '센서 끊김' : fOcc(ev.occupied)}</small></span>
+      </li>`).join('') : `<div class="empty">${measuring ? '비정상인 실이 없습니다 👍' : '아직 수신된 센서 데이터가 없습니다.'}</div>`;
+    if (unknown.length) $('rank').insertAdjacentHTML('beforeend', `<div class="empty">지도에 없는 실ID 수신: ${unknown.map(esc).join(', ')}<br>rooms.js 에 추가하세요.</div>`);
+    $('rank').querySelectorAll('li').forEach(li => li.onclick = () => select(li.dataset.id));
+    renderDetail();
+  }
+
+  function select(id){ selected = id; render(); }
+
+  function renderDetail(){
+    if (!selected) return;
+    const r = byId[selected], d = data[selected], ev = evaluate(d);
+    const label = d ? ST_LABEL[ev.st] : '데이터 없음';
+    $('detailBody').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <b style="font-size:15px">${r.name}</b><span class="badge" style="background:${ST_COLOR[ev.st]}">${label}</span></div>
+      <table>
+        <tr><td>위치</td><td>${r.bld} ${r.floor}층 · ${r.id}</td></tr>
+        ${d ? `
+        <tr><td>재실</td><td>${fOcc(ev.occupied)}</td></tr>
+        <tr><td>온도</td><td>${fT(ev.temp)}</td></tr>
+        <tr><td>습도</td><td>${fH(ev.hum)}</td></tr>
+        ${ev.reason ? `<tr><td>판정 사유</td><td>${esc(ev.reason)}</td></tr>` : ''}
+        <tr><td>마지막 수신</td><td>${ev.ts ? new Date(ev.ts).toLocaleString('ko-KR') : '–'}</td></tr>` : ''}
+      </table>
+      ${d ? '<div class="sparkcap" id="sparkcap"></div><svg id="spark" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>' : ''}`;
+    if (d) drawSpark(hist[selected]||[]);
+  }
+
+  function drawSpark(h){
+    const s = $('spark'); if (!s) return;
+    if (h.length < 2){ $('sparkcap').textContent = '추이: 데이터가 더 쌓이면 표시됩니다'; return; }
+    const t0 = h[0].t, t1 = h[h.length-1].t;
+    const ts = h.map(p=>p.temp).filter(v=>v!==null), hs = h.map(p=>p.hum).filter(v=>v!==null);
+    const line = (k, vals, pad, color) => {
+      if (vals.length < 2) return '';
+      const lo = Math.min(...vals)-pad, hi = Math.max(...vals)+pad;
+      const pts = h.filter(p => p[k] !== null).map(p => `${((p.t-t0)/(t1-t0||1)*300).toFixed(1)},${(57 - (p[k]-lo)/(hi-lo||1)*54).toFixed(1)}`);
+      return `<polyline points="${pts.join(' ')}" fill="none" stroke="${color}" stroke-width="1.6"/>`;
+    };
+    s.innerHTML = line('temp', ts, 1, '#e07a1a') + line('hum', hs, 3, '#2b7bd6');
+    const rng = (v, f) => v.length ? `${f(Math.min(...v))}~${f(Math.max(...v))}` : '–';
+    $('sparkcap').textContent = `화면을 연 뒤 추이 — 주황: 온도 ${rng(ts, x=>x.toFixed(1))}℃ · 파랑: 습도 ${rng(hs, Math.round)}%`;
+  }
+
+  // ── 데이터 수신 공통 처리 ───────────────────────────────
+  function ingest(id, d){
+    if (!d || typeof d !== 'object') { delete data[id]; return; }
+    data[id] = Object.assign({}, d, {_rx: Date.now()});
+    const ev = evaluate(data[id]);
+    (hist[id] ||= []).push({t: Date.now(), temp: ev.temp ?? null, hum: ev.hum ?? null});
+    if (hist[id].length > 300) hist[id].shift();
+  }
+  setInterval(render, 5000);   // 센서 끊김 판정을 위해 주기적으로 다시 그림
+
+  function setStatus(cls, text){ const s = $('status'); s.className = 'status '+cls; s.textContent = text; }
+
+  // ── Firebase 연결 ──────────────────────────────────────
+  const fc = window.FIREBASE_CONFIG || {};
+  const forceDemo = new URLSearchParams(location.search).has('demo');
+  if (!fc.databaseURL || forceDemo) startDemo(forceDemo ? '데모 모드 (?demo)' : '데모 모드 · firebase-config.js 설정 필요');
+  else connectFirebase().catch(err => { console.error(err); setStatus('err', 'Firebase 연결 실패: '+(err.code||err.message)); });
+
+  async function connectFirebase(){
+    const V = '10.12.2';
+    const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
+    const { getDatabase, ref, onChildAdded, onChildChanged, onChildRemoved, onValue } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-database.js`);
+    const db = getDatabase(initializeApp(fc));
+    const base = ref(db, window.DB_PATH || 'energy/rooms');
+    onChildAdded(base, s => { ingest(s.key, s.val()); render(); });
+    onChildChanged(base, s => { ingest(s.key, s.val()); render(); });
+    onChildRemoved(base, s => { delete data[s.key]; render(); });
+    onValue(ref(db, '.info/connected'), s => s.val() ? setStatus('live', '● 실시간 연결됨') : setStatus('err', '연결 끊김 · 재연결 중'));
+  }
+
+  // ── 데모 모드: 가상 센서 데이터 (판정 기준은 예시일 뿐, 실제 판정은 아두이노가 함) ──
+  function startDemo(label){
+    setStatus('demo', label);
+    const sample = ROOMS.filter((_,i) => i % 3 !== 2);
+    const state = {};
+    sample.forEach(r => state[r.id] = {occ: Math.random() < .6, temp: 18 + Math.random()*9, hum: 35 + Math.random()*30});
+    const step = () => {
+      for (const r of sample){
+        const s = state[r.id];
+        if (Math.random() < .06) s.occ = !s.occ;
+        s.temp = Math.min(30, Math.max(14, s.temp + (Math.random()-.5)*.6));
+        s.hum = Math.min(80, Math.max(20, s.hum + (Math.random()-.5)*2));
+        const reasons = [];
+        if (s.temp > 26) reasons.push('온도 높음'); else if (s.temp < 18) reasons.push('온도 낮음');
+        if (s.hum > 60) reasons.push('습도 높음'); else if (s.hum < 40) reasons.push('습도 낮음');
+        ingest(r.id, {occupied: s.occ, temp: +s.temp.toFixed(1), humidity: Math.round(s.hum),
+          normal: reasons.length === 0, reason: reasons.join(', '), ts: Date.now()});
+      }
+      if (data[sample[5].id]) data[sample[5].id].ts = Date.now() - (STALE_SEC+60)*1000;
+      render();
+    };
+    step(); setInterval(step, 4000);
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
