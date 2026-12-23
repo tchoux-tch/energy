@@ -6,13 +6,25 @@
         "$room": {
           ".write": false,
           ".validate": "newData.hasChildren(['normal'])",
-          "occupied": { ".validate": "newData.isBoolean() || newData.isNumber()" },
-          "temp":     { ".validate": "newData.isNumber() && newData.val() > -40 && newData.val() < 80" },
-          "humidity": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
-          "normal":   { ".validate": "newData.isBoolean() || newData.isNumber()" },
-          "reason":   { ".validate": "newData.isString() && newData.val().length < 100" },
-          "ts":       { ".validate": "newData.isNumber()" },
-          "$other":   { ".validate": true }
+          "normal":     { ".validate": "newData.isBoolean() || newData.isNumber()" },
+          "occupied":   { ".validate": "newData.isBoolean() || newData.isNumber()" },
+          "heater":     { ".validate": "newData.isBoolean() || newData.isNumber()" },
+          "temp":       { ".validate": "newData.isNumber() && newData.val() > -40 && newData.val() < 80" },
+          "humidity":   { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+          "tempFilled": { ".validate": "newData.isNumber()" },
+          "humFilled":  { ".validate": "newData.isNumber()" },
+          "predTemp":   { ".validate": "newData.isNumber()" },
+          "predAt":     { ".validate": "newData.isNumber()" },
+          "updatedAt":  { ".validate": "newData.isNumber()" },
+          "ts":         { ".validate": "newData.isNumber()" },
+          "signal":     { ".validate": "newData.isNumber()" },
+          "bestK":      { ".validate": "newData.isNumber()" },
+          "samples":    { ".validate": "newData.isNumber()" },
+          "device":     { ".validate": "newData.isString() && newData.val().length <= 500" },
+          "detail":     { ".validate": "newData.isString() && newData.val().length <= 500" },
+          "reason":     { ".validate": "newData.isString() && newData.val().length <= 500" },
+          "model":      { ".validate": "newData.isString() && newData.val().length <= 100" },
+          "$other":     { ".validate": true }
         }
       }
     }

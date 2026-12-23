@@ -39,6 +39,11 @@
   .st-ok{fill:rgba(34,165,90,.35);stroke:rgba(34,165,90,.95)}
   .st-bad{fill:rgba(224,50,43,.55);stroke:rgba(170,20,15,1);animation:pulse 1.3s ease-in-out infinite}
   .st-off{fill:url(#hatch);stroke:rgba(120,125,135,.8)}
+  .st-closed{fill:rgba(150,155,165,.16);stroke:rgba(150,155,165,.55)}
+  .heat{pointer-events:none;fill:#f07a1a;stroke:#fff;stroke-width:1}
+  .small{font-size:11px;color:var(--sub)}
+  #detail td.k{color:var(--sub);white-space:nowrap;padding-right:10px}
+  .desc{margin-top:8px;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:12px;line-height:1.5}
   .showall .st-none{fill:rgba(0,0,0,.03);stroke:rgba(0,0,0,.18);stroke-dasharray:3 2}
   @keyframes pulse{50%{fill:rgba(224,50,43,.22)}}
   .occ{pointer-events:none;stroke:#1d2330;stroke-width:1.2}
@@ -63,7 +68,7 @@
   #detail .body{padding:12px 14px;font-size:13px}
   #detail table{width:100%;border-collapse:collapse}
   #detail td{padding:4px 0;border-bottom:1px solid #f0f1f3}
-  #detail td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+  #detail td:last-child{text-align:right;font-variant-numeric:tabular-nums;word-break:keep-all}
   .badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;color:#fff}
   .sparkcap{font-size:11px;color:var(--sub);margin-top:10px}
   #spark{width:100%;height:60px;margin-top:4px}
@@ -77,7 +82,7 @@
   <span id="status" class="status">연결 중…</span>
   <div class="stats">
     <div class="stat"><b id="sBad" style="color:var(--bad)">–</b><span>비정상 실</span></div>
-    <div class="stat"><b id="sBadEmpty">–</b><span>비정상 중 빈 교실</span></div>
+    <div class="stat"><b id="sHeat">–</b><span>난방 켜진 교실</span></div>
     <div class="stat"><b id="sTemp">–</b><span>평균 온도</span></div>
     <div class="stat"><b id="sHum">–</b><span>평균 습도</span></div>
     <div class="stat"><b id="sRooms">–</b><span>재실 / 측정 중인 실</span></div>
@@ -104,6 +109,8 @@
       <span><i style="background:repeating-linear-gradient(45deg,#bbb 0 2px,#eee 2px 4px)"></i>센서 끊김</span>
       <span><i class="c" style="background:#1d2330"></i>사람 있음</span>
       <span><i class="c" style="background:#fff"></i>빈 교실</span>
+      <span><i class="c" style="background:#f07a1a;border-color:#f07a1a"></i>난방 ON</span>
+      <span><i style="background:rgba(150,155,165,.35)"></i>운영 시간 외</span>
       <span style="flex:1"></span>
       <span id="pickout"></span>
     </div>
@@ -127,6 +134,18 @@
 <script>
 (() => {
   const STALE_SEC = window.STALE_SEC || 300;
+  const OP = Object.assign({days:[1,2,3,4,5], start:'07:00', end:'19:00'}, window.OPERATING_HOURS || {});
+  const SIGNALS = window.SIGNAL_CODES || {};
+  const hm = t => { const [h,m] = t.split(':').map(Number); return h*60 + (m||0); };
+  // 운영 시간(평일 07~19시)인지, 그리고 오늘 운영 시작 시각
+  let forceOpen = false;   // 데모 모드에서는 시간과 관계없이 운영 중으로 표시
+  function opState(now = new Date()){
+    if (forceOpen) return {open:true, startMs:0};
+    const mins = now.getHours()*60 + now.getMinutes();
+    const open = OP.days.includes(now.getDay()) && mins >= hm(OP.start) && mins < hm(OP.end);
+    const startMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, hm(OP.start)).getTime();
+    return {open, startMs};
+  }
   const ROOMS = window.ROOMS.map(r => ({id:r[0], name:r[1], bld:r[2], floor:r[3], x:r[4], y:r[5], w:r[6], h:r[7]}));
   const byId = Object.fromEntries(ROOMS.map(r => [r.id, r]));
   const data = {};      // 실ID -> 최신 측정값
@@ -151,13 +170,27 @@
   function evaluate(d){
     if (!d) return {st:'none'};
     const ts = normTs(d.ts) ?? d._rx;
-    const base = {ts, occupied: d.occupied === undefined ? null : truthy(d.occupied), temp: num(d.temp), hum: num(d.humidity ?? d.hum), reason: d.reason || ''};
-    if (Date.now() - ts > STALE_SEC*1000) return {...base, st:'off'};
+    const tRaw = num(d.temp), hRaw = num(d.humidity ?? d.hum);
+    const base = {ts,
+      occupied: d.occupied === undefined ? null : truthy(d.occupied),
+      heater: d.heater === undefined ? null : truthy(d.heater),
+      temp: tRaw ?? num(d.tempFilled), tempIsFilled: tRaw === null && num(d.tempFilled) !== null,
+      hum: hRaw ?? num(d.humFilled), humIsFilled: hRaw === null && num(d.humFilled) !== null,
+      predTemp: num(d.predTemp), predAt: normTs(d.predAt), updatedAt: normTs(d.updatedAt),
+      reason: d.detail || d.reason || '', device: d.device || '', signal: num(d.signal),
+      bestK: num(d.bestK), samples: num(d.samples), model: d.model || ''};
+    const op = opState();
+    if (!op.open) return {...base, st:'closed'};
+    // 운영 시작 직후에는 전날 데이터 때문에 바로 끊김 처리하지 않음
+    if (Date.now() - Math.max(ts, op.startMs) > STALE_SEC*1000) return {...base, st:'off'};
     const n = parseNormal(d);
     return {...base, st: n === false ? 'bad' : n === true ? 'ok' : 'none', normal: n};
   }
-  const ST_LABEL = {ok:'정상', bad:'비정상', off:'센서 끊김', none:'판정 없음'};
-  const ST_COLOR = {ok:'var(--ok)', bad:'var(--bad)', off:'var(--off)', none:'var(--off)'};
+  const ST_LABEL = {ok:'정상', bad:'비정상', off:'센서 끊김', none:'판정 없음', closed:'운영 시간 외'};
+  const ST_COLOR = {ok:'var(--ok)', bad:'var(--bad)', off:'var(--off)', none:'var(--off)', closed:'#b9bec6'};
+  const fOn = v => v === null || v === undefined ? '–' : v ? 'ON' : 'OFF';
+  const fTime = t => t ? new Date(t).toLocaleString('ko-KR', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '–';
+  const fSig = c => c === null || c === undefined ? '–' : (SIGNALS[c] ? `${c} · ${esc(SIGNALS[c])}` : String(c));
   const fT = v => v === null || v === undefined ? '–' : v.toFixed(1)+' ℃';
   const fH = v => v === null || v === undefined ? '–' : Math.round(v)+' %';
   const fOcc = v => v === null || v === undefined ? '–' : v ? '사람 있음' : '빈 교실';
@@ -178,13 +211,17 @@
     c.setAttribute('cx', r.x + r.w - rad - 2.5); c.setAttribute('cy', r.y + rad + 2.5); c.setAttribute('r', rad);
     c.setAttribute('class','occ'); c.style.display='none';
     r.occ = c; og.appendChild(c);
+    const hc = document.createElementNS(svgNS,'circle');
+    hc.setAttribute('cx', r.x + rad + 2.5); hc.setAttribute('cy', r.y + rad + 2.5); hc.setAttribute('r', rad);
+    hc.setAttribute('class','heat'); hc.style.display='none';
+    r.heat = hc; og.appendChild(hc);
   }
 
   function showTip(e, id){
     const r = byId[id], ev = evaluate(data[id]), t = $('tip');
     let s = `<b>${r.name}</b> · ${r.bld} ${r.floor}층 (${id})<br>`;
     if (!data[id]) s += '센서 데이터 없음';
-    else s += `${ST_LABEL[ev.st]}${ev.reason ? ' · '+esc(ev.reason) : ''}<br>${fOcc(ev.occupied)} · ${fT(ev.temp)} · 습도 ${fH(ev.hum)}`;
+    else s += `${ST_LABEL[ev.st]}${ev.st==='bad' && ev.reason ? ' · '+esc(ev.reason.slice(0,40)) : ''}<br>${fOcc(ev.occupied)} · 난방 ${fOn(ev.heater)} · ${fT(ev.temp)} · 습도 ${fH(ev.hum)}`;
     t.innerHTML = s; t.style.display='block';
     t.style.left = Math.min(e.clientX+14, innerWidth-t.offsetWidth-8)+'px'; t.style.top = (e.clientY+14)+'px';
   }
@@ -214,42 +251,45 @@
 
   // ── 화면 갱신 ──────────────────────────────────────────
   function render(){
-    let bad = 0, badEmpty = 0, occ = 0, measuring = 0, tSum = 0, tN = 0, hSum = 0, hN = 0;
+    let bad = 0, heat = 0, occ = 0, measuring = 0, tSum = 0, tN = 0, hSum = 0, hN = 0;
     const rows = [];
     for (const r of ROOMS){
       const ev = evaluate(data[r.id]);
       r.el.setAttribute('class', `room st-${ev.st}${selected===r.id?' sel':''}`);
-      const live = data[r.id] && ev.st !== 'off';
+      const live = data[r.id] && ev.st !== 'off' && ev.st !== 'closed';
       if (live && ev.occupied !== null){ r.occ.style.display=''; r.occ.setAttribute('class', 'occ ' + (ev.occupied ? 'in' : 'out')); }
       else r.occ.style.display='none';
+      r.heat.style.display = live && ev.heater ? '' : 'none';
       if (!data[r.id]) continue;
       rows.push({r, ev});
       if (!live) continue;
       measuring++;
       if (ev.occupied) occ++;
-      if (ev.st === 'bad'){ bad++; if (ev.occupied === false) badEmpty++; }
+      if (ev.st === 'bad') bad++;
+      if (ev.heater) heat++;
       if (ev.temp !== null){ tSum += ev.temp; tN++; }
       if (ev.hum !== null){ hSum += ev.hum; hN++; }
     }
     const unknown = Object.keys(data).filter(id => !byId[id]);
 
     $('sBad').textContent = measuring ? bad : '–';
-    $('sBadEmpty').textContent = measuring ? badEmpty : '–';
+    $('sHeat').textContent = measuring ? heat : '–';
     $('sTemp').textContent = tN ? (tSum/tN).toFixed(1)+' ℃' : '–';
     $('sHum').textContent = hN ? Math.round(hSum/hN)+' %' : '–';
     $('sRooms').textContent = `${occ} / ${measuring}`;
     $('updated').textContent = '갱신 ' + new Date().toLocaleTimeString('ko-KR');
 
-    // 정렬: 비정상(빈 교실 먼저) → 센서 끊김 → 판정 없음 → 정상
-    const order = ev => ev.st === 'bad' ? (ev.occupied === false ? 0 : 1) : ev.st === 'off' ? 2 : ev.st === 'none' ? 3 : 4;
+    // 정렬: 비정상 → 센서 끊김 → 판정 없음 → 정상 → 운영 시간 외
+    const order = ev => ({bad:0, off:1, none:2, ok:3, closed:4})[ev.st];
     rows.sort((a,b) => order(a.ev) - order(b.ev) || a.r.bld.localeCompare(b.r.bld) || b.r.floor - a.r.floor || a.r.id.localeCompare(b.r.id));
     const list = onlyBad ? rows.filter(x => x.ev.st === 'bad') : rows;
     $('rank').innerHTML = list.length ? list.map(({r,ev}) => `
       <li data-id="${r.id}">
         <span class="dot" style="background:${ST_COLOR[ev.st]}"></span>
-        <span class="nm">${r.name}<small>${r.bld} ${r.floor}층</small>${ev.reason && ev.st==='bad' ? `<small style="display:block;margin:0;color:var(--bad)">${esc(ev.reason)}</small>` : ''}</span>
-        <span class="v">${fT(ev.temp)} · ${fH(ev.hum)}<small>${ev.st==='off' ? '센서 끊김' : fOcc(ev.occupied)}</small></span>
+        <span class="nm">${r.name}<small>${r.bld} ${r.floor}층</small>${ev.reason && ev.st==='bad' ? `<small style="display:block;margin:0;color:var(--bad)">${esc(ev.reason.length > 34 ? ev.reason.slice(0,34)+'…' : ev.reason)}</small>` : ''}</span>
+        <span class="v">${fT(ev.temp)} · ${fH(ev.hum)}<small>${ev.st==='off' || ev.st==='closed' ? ST_LABEL[ev.st] : `${fOcc(ev.occupied)} · 난방 ${fOn(ev.heater)}`}</small></span>
       </li>`).join('') : `<div class="empty">${measuring ? '비정상인 실이 없습니다 👍' : '아직 수신된 센서 데이터가 없습니다.'}</div>`;
+    if (!opState().open) $('rank').insertAdjacentHTML('afterbegin', `<div class="empty" style="padding:10px 14px">지금은 운영 시간 외입니다 (평일 ${OP.start}~${OP.end}). 마지막으로 받은 값을 보여 줍니다.</div>`);
     if (unknown.length) $('rank').insertAdjacentHTML('beforeend', `<div class="empty">지도에 없는 실ID 수신: ${unknown.map(esc).join(', ')}<br>rooms.js 에 추가하세요.</div>`);
     $('rank').querySelectorAll('li').forEach(li => li.onclick = () => select(li.dataset.id));
     renderDetail();
@@ -267,12 +307,18 @@
       <table>
         <tr><td>위치</td><td>${r.bld} ${r.floor}층 · ${r.id}</td></tr>
         ${d ? `
-        <tr><td>재실</td><td>${fOcc(ev.occupied)}</td></tr>
-        <tr><td>온도</td><td>${fT(ev.temp)}</td></tr>
-        <tr><td>습도</td><td>${fH(ev.hum)}</td></tr>
-        ${ev.reason ? `<tr><td>판정 사유</td><td>${esc(ev.reason)}</td></tr>` : ''}
-        <tr><td>마지막 수신</td><td>${ev.ts ? new Date(ev.ts).toLocaleString('ko-KR') : '–'}</td></tr>` : ''}
+        <tr><td class="k">재실</td><td>${fOcc(ev.occupied)}</td></tr>
+        <tr><td class="k">난방기</td><td>${fOn(ev.heater)}</td></tr>
+        <tr><td class="k">온도</td><td>${fT(ev.temp)}${ev.tempIsFilled ? ' <span class="small">(복원값)</span>' : ''}</td></tr>
+        <tr><td class="k">습도</td><td>${fH(ev.hum)}${ev.humIsFilled ? ' <span class="small">(복원값)</span>' : ''}</td></tr>
+        ${ev.predTemp !== null ? `<tr><td class="k">30분 후 예측</td><td>${fT(ev.predTemp)} <span class="small">(${fTime(ev.predAt)})</span></td></tr>` : ''}
+        ${ev.device ? `<tr><td class="k">장치·센서</td><td>${esc(ev.device)}</td></tr>` : ''}
+        <tr><td class="k">센서 측정</td><td>${fTime(ev.ts)}</td></tr>
+        ${ev.updatedAt ? `<tr><td class="k">분석 갱신</td><td>${fTime(ev.updatedAt)}</td></tr>` : ''}
+        ${ev.signal !== null ? `<tr><td class="k">신호 코드</td><td>${fSig(ev.signal)}</td></tr>` : ''}
+        ${ev.model || ev.bestK !== null ? `<tr><td class="k">모델</td><td class="small">${esc(ev.model || '–')} · K=${ev.bestK ?? '–'} · 학습 ${ev.samples ?? '–'}건</td></tr>` : ''}` : ''}
       </table>
+      ${d && ev.reason ? `<div class="desc">${esc(ev.reason)}</div>` : ''}
       ${d ? '<div class="sparkcap" id="sparkcap"></div><svg id="spark" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>' : ''}`;
     if (d) drawSpark(hist[selected]||[]);
   }
@@ -326,22 +372,28 @@
   // ── 데모 모드: 가상 센서 데이터 (판정 기준은 예시일 뿐, 실제 판정은 아두이노가 함) ──
   function startDemo(label){
     setStatus('demo', label);
+    forceOpen = !new URLSearchParams(location.search).has('closed');
     const sample = ROOMS.filter((_,i) => i % 3 !== 2);
     const state = {};
-    sample.forEach(r => state[r.id] = {occ: Math.random() < .6, temp: 18 + Math.random()*9, hum: 35 + Math.random()*30});
+    sample.forEach(r => state[r.id] = {occ: Math.random() < .6, heat: Math.random() < .5, temp: 18 + Math.random()*6, hum: 35 + Math.random()*25});
     const step = () => {
       for (const r of sample){
         const s = state[r.id];
         if (Math.random() < .06) s.occ = !s.occ;
-        s.temp = Math.min(30, Math.max(14, s.temp + (Math.random()-.5)*.6));
-        s.hum = Math.min(80, Math.max(20, s.hum + (Math.random()-.5)*2));
-        const reasons = [];
-        if (s.temp > 26) reasons.push('온도 높음'); else if (s.temp < 18) reasons.push('온도 낮음');
-        if (s.hum > 60) reasons.push('습도 높음'); else if (s.hum < 40) reasons.push('습도 낮음');
-        ingest(r.id, {occupied: s.occ, temp: +s.temp.toFixed(1), humidity: Math.round(s.hum),
-          normal: reasons.length === 0, reason: reasons.join(', '), ts: Date.now()});
+        if (Math.random() < .05) s.heat = !s.heat;
+        s.temp = Math.min(28, Math.max(14, s.temp + (s.heat ? .15 : -.1) + (Math.random()-.5)*.4));
+        s.hum = Math.min(70, Math.max(25, s.hum + (Math.random()-.5)*2));
+        const bad = !s.occ && s.heat;
+        const missing = Math.random() < .08;
+        ingest(r.id, {updatedAt: Date.now(), ts: Date.now(), occupied: s.occ, heater: s.heat,
+          temp: missing ? undefined : +s.temp.toFixed(1), humidity: Math.round(s.hum),
+          tempFilled: +s.temp.toFixed(1), humFilled: Math.round(s.hum),
+          predTemp: +(s.temp + (s.heat ? .8 : -.5)).toFixed(1), predAt: Date.now() + 30*60e3,
+          normal: !bad, device: missing ? '온도 센서 결측' : '정상',
+          detail: bad ? '재실 인원이 없는데 난방기가 켜져 있습니다. 난방기를 꺼 주세요.' : (s.occ ? '재실 중 · 난방 상태 적정' : '부재 · 난방기 꺼짐'),
+          signal: bad ? 3 : 0, bestK: 5, samples: 1240, model: 'v1.0 (데모)'});
       }
-      if (data[sample[5].id]) data[sample[5].id].ts = Date.now() - (STALE_SEC+60)*1000;
+      if (data[sample[5].id] && opState().open) data[sample[5].id].ts = Date.now() - (STALE_SEC+60)*1000;
       render();
     };
     step(); setInterval(step, 4000);
