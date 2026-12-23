@@ -40,6 +40,9 @@
   .st-bad{fill:rgba(224,50,43,.55);stroke:rgba(170,20,15,1);animation:pulse 1.3s ease-in-out infinite}
   .st-off{fill:url(#hatch);stroke:rgba(120,125,135,.8)}
   .st-closed{fill:rgba(150,155,165,.16);stroke:rgba(150,155,165,.55)}
+  .st-warn{fill:rgba(232,180,0,.45);stroke:rgba(190,140,0,1)}
+  .st-check{fill:rgba(110,118,130,.45);stroke:rgba(80,86,96,1)}
+  .st-wait{fill:rgba(150,155,165,.28);stroke:rgba(120,125,135,.8);stroke-dasharray:3 2}
   .heat{pointer-events:none;fill:#f07a1a;stroke:#fff;stroke-width:1}
   .small{font-size:11px;color:var(--sub)}
   #detail td.k{color:var(--sub);white-space:nowrap;padding-right:10px}
@@ -82,6 +85,7 @@
   <span id="status" class="status">연결 중…</span>
   <div class="stats">
     <div class="stat"><b id="sBad" style="color:var(--bad)">–</b><span>비정상 실</span></div>
+    <div class="stat"><b id="sWarn" style="color:#b08600">–</b><span>예측 경고</span></div>
     <div class="stat"><b id="sHeat">–</b><span>난방 켜진 교실</span></div>
     <div class="stat"><b id="sTemp">–</b><span>평균 온도</span></div>
     <div class="stat"><b id="sHum">–</b><span>평균 습도</span></div>
@@ -105,7 +109,10 @@
     </svg>
     <div class="legend">
       <span><i style="background:var(--ok)"></i>정상</span>
+      <span><i style="background:#e8b400"></i>예측 경고</span>
       <span><i style="background:var(--bad)"></i>비정상</span>
+      <span><i style="background:rgba(110,118,130,.6)"></i>점검 필요</span>
+      <span><i style="background:rgba(150,155,165,.3);outline:1px dashed #888"></i>대기</span>
       <span><i style="background:repeating-linear-gradient(45deg,#bbb 0 2px,#eee 2px 4px)"></i>센서 끊김</span>
       <span><i class="c" style="background:#1d2330"></i>사람 있음</span>
       <span><i class="c" style="background:#fff"></i>빈 교실</span>
@@ -178,19 +185,23 @@
       hum: hRaw ?? num(d.humFilled), humIsFilled: hRaw === null && num(d.humFilled) !== null,
       predTemp: num(d.predTemp), predAt: normTs(d.predAt), updatedAt: normTs(d.updatedAt),
       reason: d.detail || d.reason || '', device: d.device || '', signal: num(d.signal),
-      bestK: num(d.bestK), samples: num(d.samples), model: d.model || ''};
+      bestK: num(d.bestK), samples: num(d.samples), model: d.model || '',
+      judgment: d.judgment || '', signalText: d.signalText || '', level: d.level || ''};
     const op = opState();
     if (!op.open) return {...base, st:'closed'};
     // 운영 시작 직후에는 전날 데이터 때문에 바로 끊김 처리하지 않음
     if (Date.now() - Math.max(ts, op.startMs) > STALE_SEC*1000) return {...base, st:'off'};
+    // Apps Script 가 보낸 level 우선, 없으면 normal 로 판단
+    const LV = {ok:'ok', warn:'warn', bad:'bad', check:'check', wait:'wait', closed:'closed'};
+    if (LV[base.level]) return {...base, st: LV[base.level]};
     const n = parseNormal(d);
     return {...base, st: n === false ? 'bad' : n === true ? 'ok' : 'none', normal: n};
   }
-  const ST_LABEL = {ok:'정상', bad:'비정상', off:'센서 끊김', none:'판정 없음', closed:'운영 시간 외'};
-  const ST_COLOR = {ok:'var(--ok)', bad:'var(--bad)', off:'var(--off)', none:'var(--off)', closed:'#b9bec6'};
+  const ST_LABEL = {ok:'정상', warn:'예측 경고', bad:'비정상', check:'점검 필요', wait:'대기', off:'센서 끊김', none:'판정 없음', closed:'운영 시간 외'};
+  const ST_COLOR = {ok:'var(--ok)', warn:'#e8b400', bad:'var(--bad)', check:'#6e7682', wait:'#b9bec6', off:'var(--off)', none:'var(--off)', closed:'#b9bec6'};
   const fOn = v => v === null || v === undefined ? '–' : v ? 'ON' : 'OFF';
   const fTime = t => t ? new Date(t).toLocaleString('ko-KR', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '–';
-  const fSig = c => c === null || c === undefined ? '–' : (SIGNALS[c] ? `${c} · ${esc(SIGNALS[c])}` : String(c));
+  const fSig = (c, text) => c === null || c === undefined ? '–' : ((text || SIGNALS[c]) ? `${c} · ${esc(text || SIGNALS[c])}` : String(c));
   const fT = v => v === null || v === undefined ? '–' : v.toFixed(1)+' ℃';
   const fH = v => v === null || v === undefined ? '–' : Math.round(v)+' %';
   const fOcc = v => v === null || v === undefined ? '–' : v ? '사람 있음' : '빈 교실';
@@ -221,7 +232,7 @@
     const r = byId[id], ev = evaluate(data[id]), t = $('tip');
     let s = `<b>${r.name}</b> · ${r.bld} ${r.floor}층 (${id})<br>`;
     if (!data[id]) s += '센서 데이터 없음';
-    else s += `${ST_LABEL[ev.st]}${ev.st==='bad' && ev.reason ? ' · '+esc(ev.reason.slice(0,40)) : ''}<br>${fOcc(ev.occupied)} · 난방 ${fOn(ev.heater)} · ${fT(ev.temp)} · 습도 ${fH(ev.hum)}`;
+    else s += `${ST_LABEL[ev.st]}${ev.st!=='ok' && ev.st!=='closed' && (ev.judgment||ev.reason) ? ' · '+esc((ev.judgment||ev.reason).slice(0,40)) : ''}<br>${fOcc(ev.occupied)} · 난방 ${fOn(ev.heater)} · ${fT(ev.temp)} · 습도 ${fH(ev.hum)}`;
     t.innerHTML = s; t.style.display='block';
     t.style.left = Math.min(e.clientX+14, innerWidth-t.offsetWidth-8)+'px'; t.style.top = (e.clientY+14)+'px';
   }
@@ -235,7 +246,7 @@
   });
   views.insertAdjacentHTML('beforeend', `<span class="sp"></span>
     <label class="chk"><input type="checkbox" id="cbAll"> 센서 없는 실도 표시</label>
-    <label class="chk"><input type="checkbox" id="cbBad"> 비정상만 목록에</label>
+    <label class="chk"><input type="checkbox" id="cbBad"> 문제 있는 실만 목록에</label>
     <button id="btnPick" title="지도에서 클릭한 위치의 좌표를 보여줍니다 (rooms.js 수정용)">좌표 확인</button>`);
   $('cbAll').onchange = e => svg.classList.toggle('showall', e.target.checked);
   $('cbBad').onchange = e => { onlyBad = e.target.checked; render(); };
@@ -251,7 +262,7 @@
 
   // ── 화면 갱신 ──────────────────────────────────────────
   function render(){
-    let bad = 0, heat = 0, occ = 0, measuring = 0, tSum = 0, tN = 0, hSum = 0, hN = 0;
+    let bad = 0, warn = 0, heat = 0, occ = 0, measuring = 0, tSum = 0, tN = 0, hSum = 0, hN = 0;
     const rows = [];
     for (const r of ROOMS){
       const ev = evaluate(data[r.id]);
@@ -266,6 +277,7 @@
       measuring++;
       if (ev.occupied) occ++;
       if (ev.st === 'bad') bad++;
+      if (ev.st === 'warn') warn++;
       if (ev.heater) heat++;
       if (ev.temp !== null){ tSum += ev.temp; tN++; }
       if (ev.hum !== null){ hSum += ev.hum; hN++; }
@@ -273,20 +285,21 @@
     const unknown = Object.keys(data).filter(id => !byId[id]);
 
     $('sBad').textContent = measuring ? bad : '–';
+    $('sWarn').textContent = measuring ? warn : '–';
     $('sHeat').textContent = measuring ? heat : '–';
     $('sTemp').textContent = tN ? (tSum/tN).toFixed(1)+' ℃' : '–';
     $('sHum').textContent = hN ? Math.round(hSum/hN)+' %' : '–';
     $('sRooms').textContent = `${occ} / ${measuring}`;
     $('updated').textContent = '갱신 ' + new Date().toLocaleTimeString('ko-KR');
 
-    // 정렬: 비정상 → 센서 끊김 → 판정 없음 → 정상 → 운영 시간 외
-    const order = ev => ({bad:0, off:1, none:2, ok:3, closed:4})[ev.st];
+    // 정렬: 비정상 → 예측 경고 → 점검 → 센서 끊김 → 대기 → 판정 없음 → 정상 → 운영 시간 외
+    const order = ev => ({bad:0, warn:1, check:2, off:3, wait:4, none:5, ok:6, closed:7})[ev.st];
     rows.sort((a,b) => order(a.ev) - order(b.ev) || a.r.bld.localeCompare(b.r.bld) || b.r.floor - a.r.floor || a.r.id.localeCompare(b.r.id));
-    const list = onlyBad ? rows.filter(x => x.ev.st === 'bad') : rows;
+    const list = onlyBad ? rows.filter(x => ['bad','warn','check'].includes(x.ev.st)) : rows;
     $('rank').innerHTML = list.length ? list.map(({r,ev}) => `
       <li data-id="${r.id}">
         <span class="dot" style="background:${ST_COLOR[ev.st]}"></span>
-        <span class="nm">${r.name}<small>${r.bld} ${r.floor}층</small>${ev.reason && ev.st==='bad' ? `<small style="display:block;margin:0;color:var(--bad)">${esc(ev.reason.length > 34 ? ev.reason.slice(0,34)+'…' : ev.reason)}</small>` : ''}</span>
+        <span class="nm">${r.name}<small>${r.bld} ${r.floor}층</small>${(() => { const t = ev.judgment || ev.reason; return t && ['bad','warn','check'].includes(ev.st) ? `<small style="display:block;margin:0;color:${ST_COLOR[ev.st]}">${esc(t.length > 34 ? t.slice(0,34)+'…' : t)}</small>` : ''; })()}</span>
         <span class="v">${fT(ev.temp)} · ${fH(ev.hum)}<small>${ev.st==='off' || ev.st==='closed' ? ST_LABEL[ev.st] : `${fOcc(ev.occupied)} · 난방 ${fOn(ev.heater)}`}</small></span>
       </li>`).join('') : `<div class="empty">${measuring ? '비정상인 실이 없습니다 👍' : '아직 수신된 센서 데이터가 없습니다.'}</div>`;
     if (!opState().open) $('rank').insertAdjacentHTML('afterbegin', `<div class="empty" style="padding:10px 14px">지금은 운영 시간 외입니다 (평일 ${OP.start}~${OP.end}). 마지막으로 받은 값을 보여 줍니다.</div>`);
@@ -315,10 +328,10 @@
         ${ev.device ? `<tr><td class="k">장치·센서</td><td>${esc(ev.device)}</td></tr>` : ''}
         <tr><td class="k">센서 측정</td><td>${fTime(ev.ts)}</td></tr>
         ${ev.updatedAt ? `<tr><td class="k">분석 갱신</td><td>${fTime(ev.updatedAt)}</td></tr>` : ''}
-        ${ev.signal !== null ? `<tr><td class="k">신호 코드</td><td>${fSig(ev.signal)}</td></tr>` : ''}
+        ${ev.signal !== null ? `<tr><td class="k">신호 코드</td><td>${fSig(ev.signal, ev.signalText)}</td></tr>` : ''}
         ${ev.model || ev.bestK !== null ? `<tr><td class="k">모델</td><td class="small">${esc(ev.model || '–')} · K=${ev.bestK ?? '–'} · 학습 ${ev.samples ?? '–'}건</td></tr>` : ''}` : ''}
       </table>
-      ${d && ev.reason ? `<div class="desc">${esc(ev.reason)}</div>` : ''}
+      ${d && (ev.judgment || ev.reason) ? `<div class="desc">${ev.judgment ? `<b>${esc(ev.judgment)}</b>` : ''}${ev.judgment && ev.reason ? '<br>' : ''}${ev.reason ? esc(ev.reason) : ''}</div>` : ''}
       ${d ? '<div class="sparkcap" id="sparkcap"></div><svg id="spark" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>' : ''}`;
     if (d) drawSpark(hist[selected]||[]);
   }
@@ -383,15 +396,18 @@
         if (Math.random() < .05) s.heat = !s.heat;
         s.temp = Math.min(28, Math.max(14, s.temp + (s.heat ? .15 : -.1) + (Math.random()-.5)*.4));
         s.hum = Math.min(70, Math.max(25, s.hum + (Math.random()-.5)*2));
-        const bad = !s.occ && s.heat;
         const missing = Math.random() < .08;
+        const sig = !s.occ && s.heat ? 2 : missing ? 3 : (s.occ && s.heat && s.temp > 24) ? 7 : (s.occ && Math.random() < .12) ? 1 : (Math.random() < .05 ? 6 : 0);
+        const SG = {0:['ok','정상','난방 유지 검토'],1:['warn','AI 예측 경고','예측 경고 · 과도한 난방 가능성'],2:['bad','부재 중 난방 작동','부재 중 난방 작동 · 점검 필요'],3:['check','센서·통신 점검 / 예측 보류','AI 예측 보류'],6:['wait','측정·판단 대기','새 난방 상태 측정 대기'],7:['bad','실측 온도 기준 이탈','실제 상한 초과 · 난방 확인']}[sig];
+        const bad = SG[0] === 'bad';
         ingest(r.id, {updatedAt: Date.now(), ts: Date.now(), occupied: s.occ, heater: s.heat,
           temp: missing ? undefined : +s.temp.toFixed(1), humidity: Math.round(s.hum),
           tempFilled: +s.temp.toFixed(1), humFilled: Math.round(s.hum),
           predTemp: +(s.temp + (s.heat ? .8 : -.5)).toFixed(1), predAt: Date.now() + 30*60e3,
-          normal: !bad, device: missing ? '온도 센서 결측' : '정상',
-          detail: bad ? '재실 인원이 없는데 난방기가 켜져 있습니다. 난방기를 꺼 주세요.' : (s.occ ? '재실 중 · 난방 상태 적정' : '부재 · 난방기 꺼짐'),
-          signal: bad ? 3 : 0, bestK: 5, samples: 1240, model: 'v1.0 (데모)'});
+          normal: !bad, level: SG[0], signalText: SG[1], judgment: SG[2],
+          device: missing ? '결측치 임시 복원' : '정상 수신',
+          detail: sig === 2 ? '부재: AI 미사용, 규칙 판단' : missing ? '온도 추정값 (실측 아님, AI 예측 보류)' : '재실 및 난방 상태 유지 가정',
+          signal: sig, bestK: 5, samples: 1240, model: '2026-12-22 종료 자료 (데모)'});
       }
       if (data[sample[5].id] && opState().open) data[sample[5].id].ts = Date.now() - (STALE_SEC+60)*1000;
       render();
