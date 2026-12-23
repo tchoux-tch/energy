@@ -15,4 +15,4 @@ window.FIREBASE_CONFIG = {
 window.DB_PATH = "energy/rooms";
 
 // 이 시간(초) 이상 새 데이터가 없으면 '센서 끊김'으로 표시
-window.STALE_SEC = 300;
+window.STALE_SEC = 1200;
