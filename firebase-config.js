@@ -16,3 +16,12 @@ window.DB_PATH = "energy/rooms";
 
 // 이 시간(초) 이상 새 데이터가 없으면 '센서 끊김'으로 표시
 window.STALE_SEC = 1200;
+
+// 운영 시간: 이 시간 밖에는 '운영 시간 외'(옅은 회색)로 표시하고 빗금 처리하지 않음
+window.OPERATING_HOURS = { days: [1,2,3,4,5], start: "07:00", end: "23:00" };
+
+// N열 신호 코드 설명 (코드표를 받으면 채우기)
+window.SIGNAL_CODES = {
+  // 0: "정상",
+  // 1: "...",
+};
